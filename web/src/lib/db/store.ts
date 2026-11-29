@@ -1077,6 +1077,23 @@ async function writeDbInternal(db: DatabaseDocument): Promise<void> {
   dbSnapshots.set(db, buildSnapshot(db));
 }
 
+export async function ensureDbReady(): Promise<void> {
+  await ensureMongoInitialized();
+}
+
+export async function enforceJobDeadlinesMongo(): Promise<void> {
+  await ensureMongoInitialized();
+  const mdb = await getMongoDb();
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date());
+  const nowIso = new Date().toISOString();
+  await mdb.collection("jobs").updateMany(
+    { status: "active", deadline: { $gt: "", $lt: today } },
+    { $set: { status: "closed", closed_at: nowIso, updated_at: nowIso } }
+  );
+}
+
 export async function readDb(): Promise<DatabaseDocument> {
   await ensureMongoInitialized();
   const db = await fetchRawDocumentFromMongo();

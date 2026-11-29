@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type {
   ApplicationNoteRecord,
   ApplicationStatus,
@@ -130,13 +135,72 @@ export function useRescoreJob() {
 }
 
 // ------------------------------------------------------------------ Hồ sơ ứng tuyển
+export interface HrApplicationsPageResult {
+  applications: EnrichedApplication[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface HrApplicationsFilterParams {
+  jobId?: string;
+  fit?: string;
+  status?: string;
+  q?: string;
+  sortBy?: "score_desc" | "newest" | "rating_desc";
+  page?: number;
+  limit?: number;
+}
+
+function patchApplicationsCaches(
+  qc: ReturnType<typeof useQueryClient>,
+  updater: (items: EnrichedApplication[]) => EnrichedApplication[]
+) {
+  qc.setQueriesData<EnrichedApplication[] | HrApplicationsPageResult>(
+    { queryKey: hrKeys.applications },
+    (old) => {
+      if (!old) return old;
+      if (Array.isArray(old)) return updater(old);
+      if ("applications" in old && Array.isArray(old.applications)) {
+        return { ...old, applications: updater(old.applications) };
+      }
+      return old;
+    }
+  );
+}
+
+export function useHrApplicationsPage(
+  params: HrApplicationsFilterParams,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: [...hrKeys.applications, "page", params],
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const qs = new URLSearchParams({ compact: "1" });
+      if (params.jobId && params.jobId !== "all") qs.set("jobId", params.jobId);
+      if (params.fit && params.fit !== "all") qs.set("fit", params.fit);
+      if (params.status && params.status !== "all") qs.set("status", params.status);
+      if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+      if (params.sortBy) qs.set("sortBy", params.sortBy);
+      if (params.page && params.page > 0) qs.set("page", String(params.page));
+      if (params.limit && params.limit > 0) qs.set("limit", String(params.limit));
+      return request<HrApplicationsPageResult>(`/api/applications?${qs}`);
+    },
+  });
+}
+
 export function useHrApplications() {
   return useQuery({
     queryKey: hrKeys.applications,
     queryFn: async () =>
-      (await request<{ applications: EnrichedApplication[] }>("/api/applications")).applications ?? [],
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+      (await request<{ applications: EnrichedApplication[] }>("/api/applications?compact=1")).applications ?? [],
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -146,17 +210,16 @@ export function useHrApplication(id: number | null) {
   return useQuery({
     queryKey: hrKeys.application(id || 0),
     enabled: !!id,
-    staleTime: 15_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const data = await request<{ application: EnrichedApplication }>(`/api/applications/${id}`);
-      qc.setQueryData<EnrichedApplication[]>(hrKeys.applications, (old) =>
-        old
-          ? old.map((a) =>
-              a.id === data.application.id
-                ? { ...a, viewed_by_hr_at: data.application.viewed_by_hr_at, is_new: false }
-                : a
-            )
-          : old
+      patchApplicationsCaches(qc, (items) =>
+        items.map((a) =>
+          a.id === data.application.id
+            ? { ...a, viewed_by_hr_at: data.application.viewed_by_hr_at, is_new: false }
+            : a
+        )
       );
       return data.application;
     },
@@ -176,8 +239,28 @@ export function useUpdateApplication() {
       note?: string;
       rating?: number | null;
       tags?: string[];
-    }) => request<{ message: string }>(`/api/applications/${id}`, jsonInit("PATCH", body)),
-    onSuccess: () => invalidateAll(qc),
+    }) => request<{ message: string; application?: EnrichedApplication }>(`/api/applications/${id}`, jsonInit("PATCH", body)),
+    onSuccess: (_data, vars) => {
+      patchApplicationsCaches(qc, (items) =>
+        items.map((a) => {
+          if (a.id !== vars.id) return a;
+          return {
+            ...a,
+            ...(vars.rating !== undefined ? { rating: vars.rating } : {}),
+            ...(vars.tags !== undefined ? { tags: vars.tags } : {}),
+            ...(vars.status !== undefined
+              ? { status: vars.status === "shortlisted" ? "reviewing" : vars.status }
+              : {}),
+          };
+        })
+      );
+      qc.invalidateQueries({ queryKey: hrKeys.application(vars.id) });
+      qc.invalidateQueries({ queryKey: hrKeys.applications });
+      if (vars.status !== undefined) {
+        qc.invalidateQueries({ queryKey: hrKeys.jobs });
+        qc.invalidateQueries({ queryKey: hrKeys.analytics });
+      }
+    },
   });
 }
 
@@ -414,8 +497,8 @@ export function useClearPoolAutofill() {
         method: "DELETE",
       }),
     onSuccess: (_data, jobId) => {
-      qc.setQueryData<EnrichedApplication[]>(hrKeys.applications, (old) =>
-        old ? old.filter((a) => !(a.job_id === jobId && a.source === "demo_pool_200")) : old
+      patchApplicationsCaches(qc, (items) =>
+        items.filter((a) => !(a.job_id === jobId && a.source === "demo_pool_200"))
       );
       qc.removeQueries({ queryKey: ["hr", "application"] });
       invalidateAll(qc);

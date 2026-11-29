@@ -24,6 +24,7 @@ import {
 import { PageHeader, useJobDialog } from "@/components/hr/hr-shell";
 import { PoolAutofillDialog } from "@/components/hr/pool-autofill-dialog";
 import { EmptyState, ErrorState, Panel } from "@/components/hr/ui-parts";
+import { PaginationBar } from "@/components/shared/pagination-bar";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -107,6 +108,23 @@ export default function HrJobsPage() {
       );
     });
   }, [jobs, tab, query]);
+
+  const HR_JOBS_PAGE_SIZE = 10;
+  const filterSignature = `${tab}|${query}`;
+  const [pageState, setPageState] = useState({ sig: filterSignature, page: 1 });
+  const totalPages = Math.max(1, Math.ceil(visible.length / HR_JOBS_PAGE_SIZE));
+  const currentPage =
+    pageState.sig === filterSignature
+      ? Math.min(pageState.page, totalPages)
+      : 1;
+  const pagedVisible = useMemo(
+    () =>
+      visible.slice(
+        (currentPage - 1) * HR_JOBS_PAGE_SIZE,
+        currentPage * HR_JOBS_PAGE_SIZE
+      ),
+    [visible, currentPage]
+  );
 
   async function handleToggleStatus(job: HrJob) {
     if (job.status === "active") {
@@ -414,7 +432,7 @@ export default function HrJobsPage() {
           <>
             {/* Danh sách thẻ gọn cho màn hình nhỏ (< 900px) */}
             <div className="divide-y divide-[#F0F2F6] md:hidden">
-              {visible.map((job) => {
+              {pagedVisible.map((job) => {
                 const stMeta =
                   JOB_STATUS_META[job.status] ?? JOB_STATUS_META.active;
                 const expired = isDeadlinePassed(job.deadline);
@@ -542,7 +560,7 @@ export default function HrJobsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0F2F6]">
-                  {visible.map((job) => {
+                  {pagedVisible.map((job) => {
                     const stMeta =
                       JOB_STATUS_META[job.status] ?? JOB_STATUS_META.active;
                     const expired = isDeadlinePassed(job.deadline);
@@ -705,6 +723,20 @@ export default function HrJobsPage() {
                 </tbody>
               </table>
             </div>
+            {totalPages > 1 && (
+              <div className="border-t border-[#F0F2F6] bg-[#FAFBFE] px-4 py-3">
+                <PaginationBar
+                  page={currentPage}
+                  totalPages={totalPages}
+                  totalItems={visible.length}
+                  pageSize={HR_JOBS_PAGE_SIZE}
+                  onPageChange={(nextPage) =>
+                    setPageState({ sig: filterSignature, page: nextPage })
+                  }
+                  itemLabel="tin tuyển dụng"
+                />
+              </div>
+            )}
           </>
         )}
       </Panel>

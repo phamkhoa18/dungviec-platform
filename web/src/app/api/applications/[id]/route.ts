@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/db/server-auth";
-import { generateObjectId, readDb, sanitizeUser, writeDb } from "@/lib/db/store";
+import { generateObjectId, readDb, writeDb } from "@/lib/db/store";
 import type { ApplicationStatus } from "@/lib/db/types";
+import { getApplicationDetailFast } from "@/lib/hr/hr-queries";
 import {
   applyStatusChange,
   findOwnedApplication,
   jsonError,
-  pushNotification,
-  publicCompany,
   requireHr,
   scoreApplication,
 } from "@/lib/hr/hr-server";
@@ -30,70 +29,15 @@ export async function GET(_req: Request, context: Ctx) {
   const session = await getSessionUser();
   if (!session) return jsonError("Vui lòng đăng nhập.", 401);
   const { id } = await context.params;
-  const db = await readDb();
-
-  if (session.user.role === "candidate") {
-    const app = db.applications.find((a) => (String(a.id) === id || a._id === id) && a.candidate_id === session.user.id);
-    if (!app) return jsonError("Không tìm thấy đơn ứng tuyển.", 404);
-    const job = db.jobs.find((j) => j.id === app.job_id) || null;
-    return NextResponse.json({
-      application: {
-        ...app,
-        status: normalizeStatus(app.status),
-        hr_notes: null,
-        rating: null,
-        tags: [],
-        rejection_reason: null,
-        status_history: (app.status_history || []).map((h) => ({ ...h, note: null })),
-        job,
-        company: publicCompany(job ? db.companies.find((c) => c.id === job.company_id) : null),
-        interviews: db.interviews.filter((iv) => iv.application_id === app.id).map((iv) => ({ ...iv, feedback: null })),
-      },
-    });
-  }
-
-  if (session.user.role !== "hr") return jsonError("Không có quyền truy cập.", 403);
-  const company = db.companies.find((c) => c.hr_user_id === session.user.id) || null;
-  const found = findOwnedApplication(db, id, session.user.id, company);
-  if ("error" in found) return found.error;
-  const { app, job } = found;
-
-  if (!app.viewed_by_hr_at) {
-    app.viewed_by_hr_at = new Date().toISOString();
-    pushNotification(db, {
-      user_id: app.candidate_id,
-      type: "application_viewed",
-      title: `Nhà tuyển dụng đã xem hồ sơ "${job.title}"`,
-      body: "Hồ sơ của bạn đã được nhà tuyển dụng mở xem.",
-      link: "/ung-vien/tai-khoan?tab=applications",
-    });
-    await writeDb(db);
-  }
-
-  const candidate = db.users.find((u) => u.id === app.candidate_id);
-  const ev = db.ai_evaluations.find((e) => e.application_id === app.id) || null;
-  const appNotes = db.application_notes
-    .filter((n) => n.application_id === app.id)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return NextResponse.json({
-    application: {
-      ...app,
-      status: normalizeStatus(app.status),
-      job,
-      company: publicCompany(company),
-      candidate: candidate ? sanitizeUser(candidate) : null,
-      cv_profile: db.cv_profiles.find((c) => c.id === app.cv_profile_id) || null,
-      candidate_profile: db.candidate_profiles.find((p) => p.user_id === app.candidate_id) || null,
-      ai_evaluation: ev,
-      ai_is_stale: !!(ev?.jd_hash && job.jd_hash && ev.jd_hash !== job.jd_hash),
-      interviews: db.interviews
-        .filter((iv) => iv.application_id === app.id)
-        .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)),
-      notes: appNotes,
-      notes_count: appNotes.length,
-      is_new: false,
-    },
+  const result = await getApplicationDetailFast({
+    idOrHex: id,
+    userId: session.user.id,
+    role: session.user.role,
   });
+  if (result.status !== 200) {
+    return jsonError(result.error, result.status);
+  }
+  return NextResponse.json({ application: result.application });
 }
 
 /**

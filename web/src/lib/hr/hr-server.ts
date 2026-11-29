@@ -270,21 +270,44 @@ export function publicCompany(c: CompanyRecord | null | undefined) {
   return rest;
 }
 
-/** Thống kê cho 1 tin: số đơn, Good Fit, điểm TB, đơn chưa xem, đang PV, điểm lỗi thời. */
-export function jobStats(db: DatabaseDocument, job: JobRecord) {
-  const apps = db.applications.filter((a) => a.job_id === job.id);
+/** Thống kê cho 1 tin từ mảng dữ liệu đã truy vấn. */
+export function jobStatsFromCollections(
+  allApps: ApplicationRecord[],
+  allEvals: AiEvaluationRecord[],
+  job: JobRecord
+) {
+  const apps = allApps.filter((a) => a.job_id === job.id);
   const appIds = new Set(apps.map((a) => a.id));
-  const evals = db.ai_evaluations.filter(
-    (ev) => appIds.has(ev.application_id) && ev.evaluation_status !== "pending_evaluation"
+  const evals = allEvals.filter(
+    (ev) =>
+      appIds.has(ev.application_id) &&
+      ev.evaluation_status !== "pending_evaluation"
   );
   return {
     applications_count: apps.length,
     new_count: apps.filter((a) => !a.viewed_by_hr_at).length,
-    interviewing_count: apps.filter((a) => normalizeStatus(a.status) === "interviewing").length,
-    hired_count: apps.filter((a) => normalizeStatus(a.status) === "accepted").length,
-    good_fit_count: evals.filter((ev) => ev.predicted_label === "Good Fit").length,
-    avg_ai_score: evals.length ? Number((evals.reduce((s, ev) => s + ev.match_score, 0) / evals.length).toFixed(1)) : null,
-    stale_count: evals.filter((ev) => ev.jd_hash && job.jd_hash && ev.jd_hash !== job.jd_hash).length,
+    interviewing_count: apps.filter(
+      (a) => normalizeStatus(a.status) === "interviewing"
+    ).length,
+    hired_count: apps.filter((a) => normalizeStatus(a.status) === "accepted")
+      .length,
+    good_fit_count: evals.filter((ev) => ev.predicted_label === "Good Fit")
+      .length,
+    avg_ai_score: evals.length
+      ? Number(
+          (
+            evals.reduce((s, ev) => s + ev.match_score, 0) / evals.length
+          ).toFixed(1)
+        )
+      : null,
+    stale_count: evals.filter(
+      (ev) => ev.jd_hash && job.jd_hash && ev.jd_hash !== job.jd_hash
+    ).length,
   };
+}
+
+/** Thống kê cho 1 tin: số đơn, Good Fit, điểm TB, đơn chưa xem, đang PV, điểm lỗi thời. */
+export function jobStats(db: DatabaseDocument, job: JobRecord) {
+  return jobStatsFromCollections(db.applications, db.ai_evaluations, job);
 }
 

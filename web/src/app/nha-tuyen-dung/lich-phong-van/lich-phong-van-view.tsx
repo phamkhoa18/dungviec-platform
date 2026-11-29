@@ -15,6 +15,7 @@ import {
   Video,
 } from "lucide-react";
 import { PageHeader } from "@/components/hr/hr-shell";
+import { PaginationBar } from "@/components/shared/pagination-bar";
 import {
   InterviewDialog,
   InterviewFeedbackDialog,
@@ -124,6 +125,10 @@ export default function HrInterviewsPage() {
     });
   }, [list, tab, query]);
 
+  const IV_PAGE_SIZE = 10;
+  const filterSignature = `${tab}|${query}`;
+  const [pageState, setPageState] = useState({ sig: filterSignature, page: 1 });
+
   // Nhóm các buổi phỏng vấn theo ngày (YYYY-MM-DD)
   const grouped = useMemo(() => {
     const map = new Map<string, InterviewWithMeta[]>();
@@ -137,6 +142,20 @@ export default function HrInterviewsPage() {
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [filtered]);
+
+  const totalPages = Math.max(1, Math.ceil(grouped.length / IV_PAGE_SIZE));
+  const currentPage =
+    pageState.sig === filterSignature
+      ? Math.min(pageState.page, totalPages)
+      : 1;
+  const pagedGrouped = useMemo(
+    () =>
+      grouped.slice(
+        (currentPage - 1) * IV_PAGE_SIZE,
+        currentPage * IV_PAGE_SIZE
+      ),
+    [grouped, currentPage]
+  );
 
   async function cancelInterview(iv: InterviewWithMeta) {
     if (!window.confirm("Bạn có chắc chắn muốn hủy buổi phỏng vấn này?"))
@@ -259,7 +278,7 @@ export default function HrInterviewsPage() {
         </Panel>
       ) : (
         <div className="space-y-5">
-          {grouped.map(([dateKey, items]) => {
+          {pagedGrouped.map(([dateKey, items]) => {
             const niceDate = new Date(`${dateKey}T00:00:00+07:00`).toLocaleDateString(
               "vi-VN",
               {
@@ -447,6 +466,20 @@ export default function HrInterviewsPage() {
               </div>
             );
           })}
+          {totalPages > 1 && (
+            <Panel className="px-4 py-3">
+              <PaginationBar
+                page={currentPage}
+                totalPages={totalPages}
+                totalItems={grouped.length}
+                pageSize={IV_PAGE_SIZE}
+                onPageChange={(nextPage) =>
+                  setPageState({ sig: filterSignature, page: nextPage })
+                }
+                itemLabel="ngày phỏng vấn"
+              />
+            </Panel>
+          )}
         </div>
       )}
 

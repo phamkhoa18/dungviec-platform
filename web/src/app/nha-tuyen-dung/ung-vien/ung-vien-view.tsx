@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { PageHeader } from "@/components/hr/hr-shell";
+import { PaginationBar } from "@/components/shared/pagination-bar";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { ApplicantDetail } from "@/components/hr/applicant-detail";
 import { CompareDialog } from "@/components/hr/compare-dialog";
@@ -57,7 +58,7 @@ import {
 import {
   exportApplicationsUrl,
   useBulkUpdate,
-  useHrApplications,
+  useHrApplicationsPage,
   useHrJobs,
 } from "@/hooks/hr/use-hr-data";
 import { FIT_META, FIT_ORDER } from "@/lib/ai-thresholds";
@@ -69,7 +70,10 @@ import {
   type HrStatus,
 } from "@/lib/hr-types";
 import { REJECTION_REASONS } from "@/lib/recruitment/status";
-import { cn, matchesSearchQuery } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+
+const LIST_PAGE_SIZE = 20;
+const KANBAN_COL_INITIAL = 15;
 
 const filterTrigger =
   "h-9 w-full rounded-[10px] border-[#D9D9D9] bg-white text-[13px] font-medium";
@@ -107,7 +111,7 @@ function FilterField({
   );
 }
 
-function ListRow({
+const ListRow = memo(function ListRow({
   app,
   rank,
   selected,
@@ -119,8 +123,8 @@ function ListRow({
   rank: number;
   selected: boolean;
   checked: boolean;
-  onToggleCheck: () => void;
-  onSelect: () => void;
+  onToggleCheck: (app: EnrichedApplication) => void;
+  onSelect: (id: number) => void;
 }) {
   const ev = app.ai_evaluation;
   const scored = ev && ev.evaluation_status !== "pending_evaluation";
@@ -137,14 +141,14 @@ function ListRow({
     >
       <Checkbox
         checked={checked}
-        onCheckedChange={() => onToggleCheck()}
+        onCheckedChange={() => onToggleCheck(app)}
         aria-label={`Chọn ${app.candidate?.full_name ?? "ứng viên"}`}
         className="mt-1.5 shrink-0"
       />
       <Button
         type="button"
         variant="ghost"
-        onClick={onSelect}
+        onClick={() => onSelect(app.id)}
         aria-current={selected}
         className="flex h-auto min-w-0 flex-1 items-start justify-start gap-2.5 p-0 text-left font-normal whitespace-normal hover:bg-transparent"
       >
@@ -206,7 +210,7 @@ function ListRow({
       </Button>
     </div>
   );
-}
+});
 
 function CandidatesViewContent({
   initialJobId,
@@ -216,21 +220,44 @@ function CandidatesViewContent({
   initialAppId: number | null;
 }) {
   const jobsQ = useHrJobs();
-  const appsQ = useHrApplications();
   const bulkMut = useBulkUpdate();
 
   const [jobId, setJobId] = useState(initialJobId);
   const [fit, setFit] = useState("all");
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [sortBy, setSortBy] = useState<"score_desc" | "newest" | "rating_desc">(
     "score_desc"
   );
+  const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState<"list" | "kanban">("list");
+  const [kanbanColLimits, setKanbanColLimits] = useState<Record<string, number>>({});
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(query.trim());
+      setPage(1);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const appsQ = useHrApplicationsPage({
+    jobId,
+    fit,
+    status,
+    q: debouncedQuery,
+    sortBy,
+    page: viewMode === "list" ? page : 1,
+    limit: viewMode === "list" ? LIST_PAGE_SIZE : 0,
+  });
 
   const [selectedId, setSelectedId] = useState<number | null>(initialAppId);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
-  const [checkedIds, setCheckedIds] = useState<number[]>([]);
+  const [checkedMap, setCheckedMap] = useState<Map<number, EnrichedApplication>>(
+    () => new Map()
+  );
   const [compareOpen, setCompareOpen] = useState(false);
   const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
   const [bulkRejectReason, setBulkRejectReason] = useState<string>(
@@ -252,74 +279,57 @@ function CandidatesViewContent({
     status !== "all" ||
     query.trim() !== "";
 
-  const resetFilters = () => {
+  const resetFilters = useCallback(() => {
     setJobId("all");
     setFit("all");
     setStatus("all");
     setQuery("");
-  };
+    setDebouncedQuery("");
+    setPage(1);
+  }, []);
 
-  const visible = useMemo(() => {
-    const q = query.trim();
-    const filtered = (appsQ.data ?? []).filter((a) => {
-      if (jobId !== "all" && String(a.job_id) !== jobId) return false;
-      if (fit !== "all") {
-        const evalStatus = a.ai_evaluation?.evaluation_status;
-        if (fit === "pending_evaluation") {
-          if (a.ai_evaluation && evalStatus !== "pending_evaluation") {
-            return false;
-          }
-        } else if (
-          evalStatus === "pending_evaluation" ||
-          a.ai_evaluation?.predicted_label !== fit
-        ) {
-          return false;
-        }
-      }
-      if (status !== "all" && toHrStatus(a.status) !== status) return false;
-      if (!q) return true;
-      return matchesSearchQuery(
-        q,
-        a.candidate?.full_name,
-        a.candidate?.email,
-        a.job?.title,
-        ...(a.cv_profile?.extracted_skills ?? []),
-        ...(a.ai_evaluation?.matched_skills ?? []),
-        ...(a.tags ?? [])
-      );
-    });
+  const visible = useMemo(
+    () => appsQ.data?.applications ?? [],
+    [appsQ.data?.applications]
+  );
+  const totalCount = appsQ.data?.total ?? visible.length;
+  const totalPages = appsQ.data?.totalPages ?? 1;
+  const currentPage = appsQ.data?.page ?? page;
 
-    return [...filtered].sort((a, b) => {
-      if (sortBy === "newest") {
-        return b.applied_at.localeCompare(a.applied_at);
-      }
-      if (sortBy === "rating_desc") {
-        return (
-          (b.rating ?? 0) - (a.rating ?? 0) ||
-          (b.ai_evaluation?.match_score ?? 0) -
-            (a.ai_evaluation?.match_score ?? 0)
-        );
-      }
-      return (
-        (b.ai_evaluation?.match_score ?? -1) -
-        (a.ai_evaluation?.match_score ?? -1)
-      );
-    });
-  }, [appsQ.data, jobId, fit, status, query, sortBy]);
+  const selectedInPage = useMemo(
+    () =>
+      selectedId !== null
+        ? visible.find((a) => a.id === selectedId) ?? null
+        : visible[0] ?? null,
+    [selectedId, visible]
+  );
+  const effectiveSelectedId =
+    selectedId !== null ? selectedId : visible[0]?.id ?? null;
 
-  const selected =
-    visible.find((a) => a.id === selectedId) ?? visible[0] ?? null;
-
+  const checkedIds = useMemo(() => Array.from(checkedMap.keys()), [checkedMap]);
   const checkedApps = useMemo(
-    () => (appsQ.data ?? []).filter((a) => checkedIds.includes(a.id)),
-    [appsQ.data, checkedIds]
+    () => Array.from(checkedMap.values()),
+    [checkedMap]
   );
 
-  function toggleCheck(id: number) {
-    setCheckedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  }
+  const toggleCheck = useCallback((app: EnrichedApplication) => {
+    setCheckedMap((prev) => {
+      const next = new Map(prev);
+      if (next.has(app.id)) next.delete(app.id);
+      else next.set(app.id, app);
+      return next;
+    });
+  }, []);
+
+  const handleSelectRow = useCallback((id: number) => {
+    setSelectedId(id);
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 1023px)").matches
+    ) {
+      setMobileDetailOpen(true);
+    }
+  }, []);
 
   async function runBulkStatus(
     targetStatus: HrStatus,
@@ -337,7 +347,7 @@ function CandidatesViewContent({
         rejection_reason: rejectionReason,
       });
       toast.success(res.message);
-      setCheckedIds([]);
+      setCheckedMap(new Map());
       setBulkRejectOpen(false);
     } catch (err) {
       toast.error(
@@ -440,7 +450,10 @@ function CandidatesViewContent({
           <FilterField
             label="Vị trí tuyển dụng"
             value={jobId}
-            onChange={setJobId}
+            onChange={(v) => {
+              setJobId(v);
+              setPage(1);
+            }}
           >
             <SelectItem value="all">
               Tất cả vị trí ({jobsQ.data?.length ?? 0})
@@ -452,7 +465,14 @@ function CandidatesViewContent({
             ))}
           </FilterField>
 
-          <FilterField label="Độ phù hợp AI" value={fit} onChange={setFit}>
+          <FilterField
+            label="Độ phù hợp AI"
+            value={fit}
+            onChange={(v) => {
+              setFit(v);
+              setPage(1);
+            }}
+          >
             <SelectItem value="all">Tất cả mức độ</SelectItem>
             {FIT_ORDER.map((f) => (
               <SelectItem key={f} value={f}>
@@ -465,7 +485,10 @@ function CandidatesViewContent({
           <FilterField
             label="Trạng thái vòng tuyển"
             value={status}
-            onChange={setStatus}
+            onChange={(v) => {
+              setStatus(v);
+              setPage(1);
+            }}
           >
             <SelectItem value="all">Tất cả trạng thái</SelectItem>
             {STATUS_FLOW.map((s) => (
@@ -479,8 +502,19 @@ function CandidatesViewContent({
         {/* Thanh thao tác hàng loạt & So sánh ứng viên */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F2F6] pt-2.5 text-[12px]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-[#64748B]">
-              Hiển thị <strong>{visible.length}</strong> hồ sơ
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#64748B]">
+              <span>
+                Hiển thị{" "}
+                <strong>
+                  {viewMode === "list" && totalCount > LIST_PAGE_SIZE
+                    ? `${(currentPage - 1) * LIST_PAGE_SIZE + (visible.length ? 1 : 0)}–${(currentPage - 1) * LIST_PAGE_SIZE + visible.length} / ${totalCount}`
+                    : totalCount}
+                </strong>{" "}
+                hồ sơ
+              </span>
+              {appsQ.isFetching && !appsQ.isLoading && (
+                <Loader2 className="size-3.5 animate-spin text-[#306BD9]" />
+              )}
             </span>
             {hasActiveFilters && (
               <Button
@@ -550,7 +584,7 @@ function CandidatesViewContent({
                   type="button"
                   variant="link"
                   size="xs"
-                  onClick={() => setCheckedIds([])}
+                  onClick={() => setCheckedMap(new Map())}
                   className="h-auto p-0 text-[11px] text-[#64748B] underline"
                 >
                   Bỏ chọn
@@ -573,7 +607,10 @@ function CandidatesViewContent({
                 type="button"
                 variant="ghost"
                 size="xs"
-                onClick={() => setSortBy(opt.id)}
+                onClick={() => {
+                  setSortBy(opt.id);
+                  setPage(1);
+                }}
                 className={cn(
                   "h-7 shrink-0 rounded-full px-2.5 text-[12px] font-bold whitespace-nowrap",
                   sortBy === opt.id
@@ -604,17 +641,17 @@ function CandidatesViewContent({
         <Panel>
           <EmptyState
             title={
-              (appsQ.data?.length ?? 0) === 0
+              !hasActiveFilters
                 ? "Chưa có ứng viên nào nộp hồ sơ"
                 : "Không có hồ sơ khớp bộ lọc"
             }
             hint={
-              (appsQ.data?.length ?? 0) === 0
+              !hasActiveFilters
                 ? "Khi ứng viên nộp CV, AI sẽ phân tích và xếp hạng tại đây."
                 : "Hãy thử bỏ bớt điều kiện lọc hoặc từ khóa tìm kiếm."
             }
             action={
-              (appsQ.data?.length ?? 0) > 0 && hasActiveFilters ? (
+              hasActiveFilters ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -647,6 +684,8 @@ function CandidatesViewContent({
             const items = visible.filter(
               (a) => toHrStatus(a.status) === colStatus
             );
+            const colCap = kanbanColLimits[colStatus] ?? KANBAN_COL_INITIAL;
+            const visibleItems = items.slice(0, colCap);
             return (
               <div
                 key={colStatus}
@@ -670,74 +709,91 @@ function CandidatesViewContent({
                       Trống
                     </div>
                   ) : (
-                    items.map((app) => {
-                      const ev = app.ai_evaluation;
-                      return (
-                        <div
-                          key={app.id}
-                          onClick={() => {
-                            setSelectedId(app.id);
-                            setViewMode("list");
-                            setMobileDetailOpen(true);
-                          }}
-                          className="cursor-pointer rounded-xl border border-[#E2E8F0] bg-white p-3 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-[#306BD9] hover:shadow-md"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <UserAvatar
-                                src={app.candidate?.avatar_url}
-                                name={app.candidate?.full_name}
-                                className="size-7"
-                                fallbackClassName="text-[10.5px]"
-                              />
-                              <div className="min-w-0">
-                                <p className="truncate text-[13px] font-bold text-[#111111]">
-                                  {app.candidate?.full_name ?? "Ứng viên"}
-                                </p>
-                                <p className="truncate text-[11px] text-[#64748B]">
-                                  {app.job?.title}
-                                </p>
+                    <>
+                      {visibleItems.map((app) => {
+                        const ev = app.ai_evaluation;
+                        return (
+                          <div
+                            key={app.id}
+                            onClick={() => {
+                              setViewMode("list");
+                              handleSelectRow(app.id);
+                            }}
+                            className="cursor-pointer rounded-xl border border-[#E2E8F0] bg-white p-3 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-[#306BD9] hover:shadow-md"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <UserAvatar
+                                  src={app.candidate?.avatar_url}
+                                  name={app.candidate?.full_name}
+                                  className="size-7"
+                                  fallbackClassName="text-[10.5px]"
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate text-[13px] font-bold text-[#111111]">
+                                    {app.candidate?.full_name ?? "Ứng viên"}
+                                  </p>
+                                  <p className="truncate text-[11px] text-[#64748B]">
+                                    {app.job?.title}
+                                  </p>
+                                </div>
                               </div>
-                            </div>
-                            {ev && (
-                              <span
-                                className="inline-flex items-center gap-0.5 rounded-lg bg-[#F8FAFC] px-2 py-0.5 text-[12px] font-bold tabular-nums"
-                                style={{
-                                  color: FIT_META[ev.predicted_label].color,
-                                }}
-                              >
-                                <Sparkles className="size-3" />
-                                {Math.round(ev.match_score)}
-                              </span>
-                            )}
-                          </div>
-
-                          {ev && ev.matched_skills.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-1">
-                              {ev.matched_skills.slice(0, 3).map((sk) => (
+                              {ev && (
                                 <span
-                                  key={sk}
-                                  className="rounded bg-[#F0FDF4] px-1.5 py-0.2 text-[10px] font-semibold text-[#15803D]"
+                                  className="inline-flex items-center gap-0.5 rounded-lg bg-[#F8FAFC] px-2 py-0.5 text-[12px] font-bold tabular-nums"
+                                  style={{
+                                    color: FIT_META[ev.predicted_label].color,
+                                  }}
                                 >
-                                  {sk}
+                                  <Sparkles className="size-3" />
+                                  {Math.round(ev.match_score)}
                                 </span>
-                              ))}
-                            </div>
-                          )}
-
-                          <div className="mt-2.5 flex items-center justify-between text-[10.5px] text-[#94A3B8]">
-                            <span>
-                              {new Date(app.applied_at).toLocaleDateString(
-                                "vi-VN"
                               )}
-                            </span>
-                            <span className="font-bold text-[#306BD9]">
-                              Mở chi tiết &rarr;
-                            </span>
+                            </div>
+
+                            {ev && ev.matched_skills.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {ev.matched_skills.slice(0, 3).map((sk) => (
+                                  <span
+                                    key={sk}
+                                    className="rounded bg-[#F0FDF4] px-1.5 py-0.2 text-[10px] font-semibold text-[#15803D]"
+                                  >
+                                    {sk}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            <div className="mt-2.5 flex items-center justify-between text-[10.5px] text-[#94A3B8]">
+                              <span>
+                                {new Date(app.applied_at).toLocaleDateString(
+                                  "vi-VN"
+                                )}
+                              </span>
+                              <span className="font-bold text-[#306BD9]">
+                                Mở chi tiết &rarr;
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })
+                        );
+                      })}
+                      {items.length > visibleItems.length && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() =>
+                            setKanbanColLimits((prev) => ({
+                              ...prev,
+                              [colStatus]: colCap + 20,
+                            }))
+                          }
+                          className="h-8 w-full rounded-xl border-[#CBD5E1] bg-white text-[11.5px] font-bold text-[#306BD9] hover:bg-[#EBF2FF]"
+                        >
+                          Xem thêm ({items.length - visibleItems.length} hồ sơ)
+                        </Button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -750,37 +806,57 @@ function CandidatesViewContent({
           <Panel className="overflow-hidden lg:sticky lg:top-20">
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#F0F2F6] px-4 py-3">
               <h2 className="text-[13.5px] font-bold">
-                Xếp hạng ứng viên ({visible.length})
+                Xếp hạng ứng viên ({totalCount})
               </h2>
               <span className="text-[11px] text-[#64748B]">
                 Tích chọn 2–3 UV để so sánh
               </span>
             </div>
-            <div className="max-h-[70vh] divide-y divide-[#F0F2F6] overflow-y-auto lg:max-h-[calc(100vh-14rem)]">
+            <div
+              ref={listScrollRef}
+              className="max-h-[64vh] divide-y divide-[#F0F2F6] overflow-y-auto lg:max-h-[calc(100vh-17.5rem)]"
+            >
               {visible.map((a, i) => (
                 <ListRow
                   key={a.id}
                   app={a}
-                  rank={i + 1}
-                  selected={selected?.id === a.id}
-                  checked={checkedIds.includes(a.id)}
-                  onToggleCheck={() => toggleCheck(a.id)}
-                  onSelect={() => {
-                    setSelectedId(a.id);
-                    setMobileDetailOpen(true);
-                  }}
+                  rank={(currentPage - 1) * LIST_PAGE_SIZE + i + 1}
+                  selected={effectiveSelectedId === a.id}
+                  checked={checkedMap.has(a.id)}
+                  onToggleCheck={toggleCheck}
+                  onSelect={handleSelectRow}
                 />
               ))}
+            </div>
+            <div className="border-t border-[#F0F2F6] bg-[#FAFBFE] px-3 py-2.5">
+              <PaginationBar
+                page={currentPage}
+                totalPages={totalPages}
+                totalItems={totalCount}
+                pageSize={LIST_PAGE_SIZE}
+                onPageChange={(nextPage) => {
+                  setPage(nextPage);
+                  listScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                itemLabel="hồ sơ"
+                stacked
+              />
             </div>
           </Panel>
 
           <div className="hidden min-w-0 lg:block">
-            {selected && <ApplicantDetail key={selected.id} app={selected} />}
+            {effectiveSelectedId && (
+              <ApplicantDetail
+                key={effectiveSelectedId}
+                appId={effectiveSelectedId}
+                app={selectedInPage}
+              />
+            )}
           </div>
         </div>
       )}
 
-      {/* Drawer xem Chi tiết 360° cho màn hình nhỏ (< 1200px) */}
+      {/* Drawer xem Chi tiết 360° cho màn hình nhỏ (< 1024px) */}
       <Sheet open={mobileDetailOpen} onOpenChange={setMobileDetailOpen}>
         <SheetContent
           side="right"
@@ -791,7 +867,13 @@ function CandidatesViewContent({
               Hồ sơ chi tiết ứng viên
             </SheetTitle>
           </SheetHeader>
-          {selected && <ApplicantDetail key={selected.id} app={selected} />}
+          {effectiveSelectedId && mobileDetailOpen && (
+            <ApplicantDetail
+              key={effectiveSelectedId}
+              appId={effectiveSelectedId}
+              app={selectedInPage}
+            />
+          )}
         </SheetContent>
       </Sheet>
 
@@ -872,7 +954,7 @@ function CandidatesViewContent({
         onOpenChange={setAutofillOpen}
         onCleared={() => {
           setSelectedId(null);
-          setCheckedIds([]);
+          setCheckedMap(new Map());
         }}
       />
     </>

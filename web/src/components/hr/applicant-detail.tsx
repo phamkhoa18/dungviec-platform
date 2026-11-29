@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   interviewIcsUrl,
@@ -871,12 +872,15 @@ function ActivityNotesTab({ app }: { app: EnrichedApplication }) {
 /* ---------------------------------------------------------------- TỔNG HỢP 360° */
 export function ApplicantDetail({
   app: initialApp,
+  appId,
 }: {
-  app: EnrichedApplication;
+  app?: EnrichedApplication | null;
+  appId?: number | null;
 }) {
-  // Gọi API chi tiết để tự động đánh dấu "NTD đã xem" lần đầu mở
-  const detailQ = useHrApplication(initialApp.id);
-  const app = detailQ.data ?? initialApp;
+  const targetId = appId ?? initialApp?.id ?? null;
+  // Gọi API chi tiết để lấy raw_text/notes đầy đủ & tự động đánh dấu "NTD đã xem" lần đầu mở
+  const detailQ = useHrApplication(targetId);
+  const app = detailQ.data ?? initialApp ?? null;
 
   const updateApp = useUpdateApplication();
 
@@ -895,10 +899,18 @@ export function ApplicantDetail({
   const [rejectNote, setRejectNote] = useState<string>("");
   const [tagDraft, setTagDraft] = useState<string>("");
 
-  const c = app.candidate;
-  const currentStatus = toHrStatus(app.status);
+  if (!app) {
+    if (detailQ.isLoading) {
+      return <Skeleton className="h-[520px] rounded-2xl" />;
+    }
+    return null;
+  }
+
+  const currentApp = app;
+  const c = currentApp.candidate;
+  const currentStatus = toHrStatus(currentApp.status);
   const allowedNext = HR_TRANSITIONS[currentStatus] ?? [];
-  const tags = app.tags ?? [];
+  const tags = currentApp.tags ?? [];
 
   async function handleTransition(next: HrStatus) {
     if (next === "rejected") {
@@ -906,7 +918,7 @@ export function ApplicantDetail({
       return;
     }
     try {
-      await updateApp.mutateAsync({ id: app.id, status: next });
+      await updateApp.mutateAsync({ id: currentApp.id, status: next });
       toast.success(`Đã chuyển hồ sơ sang "${STATUS_META[next].label}".`);
     } catch (err) {
       toast.error(
@@ -922,7 +934,7 @@ export function ApplicantDetail({
     }
     try {
       await updateApp.mutateAsync({
-        id: app.id,
+        id: currentApp.id,
         status: "rejected",
         rejection_reason: rejectReason,
         note: rejectNote.trim() || undefined,
@@ -938,9 +950,9 @@ export function ApplicantDetail({
   }
 
   async function handleSetRating(r: number) {
-    const nextRating = app.rating === r ? null : r;
+    const nextRating = currentApp.rating === r ? null : r;
     try {
-      await updateApp.mutateAsync({ id: app.id, rating: nextRating });
+      await updateApp.mutateAsync({ id: currentApp.id, rating: nextRating });
     } catch {
       toast.error("Không thể lưu đánh giá sao.");
     }
@@ -951,7 +963,7 @@ export function ApplicantDetail({
     if (!t || tags.includes(t)) return;
     setTagDraft("");
     try {
-      await updateApp.mutateAsync({ id: app.id, tags: [...tags, t] });
+      await updateApp.mutateAsync({ id: currentApp.id, tags: [...tags, t] });
     } catch {
       toast.error("Không thể gắn thẻ.");
     }
@@ -960,7 +972,7 @@ export function ApplicantDetail({
   async function handleRemoveTag(t: string) {
     try {
       await updateApp.mutateAsync({
-        id: app.id,
+        id: currentApp.id,
         tags: tags.filter((x) => x !== t),
       });
     } catch {

@@ -1,8 +1,7 @@
 import fs from "fs";
 import { getSessionUser } from "@/lib/db/server-auth";
-import { readDb } from "@/lib/db/store";
 import { resolveCvDiskPath } from "@/lib/files/cv-storage";
-import { ownsJob } from "@/lib/hr/hr-server";
+import { getCvForDownloadFast } from "@/lib/hr/hr-queries";
 
 /**
  * GET /api/files/cv/[id] — Tải/xem tệp CV có kiểm tra quyền:
@@ -12,18 +11,15 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
   const session = await getSessionUser();
   if (!session) return new Response("Vui lòng đăng nhập.", { status: 401 });
   const { id } = await context.params;
-  const db = await readDb();
-  const cv = db.cv_profiles.find((c) => String(c.id) === id);
-  if (!cv) return new Response("Không tìm thấy CV.", { status: 404 });
-
-  let allowed = cv.user_id === session.user.id;
-  if (!allowed && session.user.role === "hr") {
-    const company = db.companies.find((c) => c.hr_user_id === session.user.id) || null;
-    allowed = db.applications.some(
-      (a) => a.cv_profile_id === cv.id && ownsJob(db.jobs.find((j) => j.id === a.job_id), session.user.id, company)
-    );
+  const res = await getCvForDownloadFast({
+    cvIdRaw: id,
+    userId: session.user.id,
+    role: session.user.role,
+  });
+  if (res.status !== 200) {
+    return new Response(res.error, { status: res.status });
   }
-  if (!allowed) return new Response("Bạn không có quyền xem CV này.", { status: 403 });
+  const cv = res.cv;
 
   const disk = resolveCvDiskPath(cv);
   if (!disk) return new Response("Tệp CV không còn tồn tại.", { status: 404 });

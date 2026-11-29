@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sheet";
 import { JobCard } from "@/components/job/job-card";
 import { Mascot } from "@/components/shared/brand";
+import { PaginationBar } from "@/components/shared/pagination-bar";
 import {
   LocationPicker,
   type SingleLocationValue,
@@ -170,6 +171,23 @@ function JobsExplorerInner({
     if (sort === "luong") r = [...r].sort((a, b) => b.salaryMax - a.salaryMax);
     return r;
   }, [jobs, q, city, cats, tps, lvs, sort]);
+
+  const JOBS_PAGE_SIZE = 12;
+  const filterSignature = `${q}|${city}|${cats.join(",")}|${tps.join(",")}|${lvs.join(",")}|${sort}`;
+  const [pageState, setPageState] = useState({ sig: filterSignature, page: 1 });
+  const totalPages = Math.max(1, Math.ceil(list.length / JOBS_PAGE_SIZE));
+  const currentPage =
+    pageState.sig === filterSignature
+      ? Math.min(pageState.page, totalPages)
+      : 1;
+  const pagedJobs = useMemo(
+    () =>
+      list.slice(
+        (currentPage - 1) * JOBS_PAGE_SIZE,
+        currentPage * JOBS_PAGE_SIZE
+      ),
+    [list, currentPage]
+  );
 
   const active = cats.length + (city ? 1 : 0) + tps.length + lvs.length;
 
@@ -375,11 +393,30 @@ function JobsExplorerInner({
           </div>
 
           {list.length ? (
-            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-              {list.map((j) => (
-                <JobCard key={j.slug} job={j} />
-              ))}
-            </div>
+            <>
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                {pagedJobs.map((j) => (
+                  <JobCard key={j.slug} job={j} />
+                ))}
+              </div>
+              {totalPages > 1 && (
+                <div className="mt-5 rounded-xl bg-white px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
+                  <PaginationBar
+                    page={currentPage}
+                    totalPages={totalPages}
+                    totalItems={list.length}
+                    pageSize={JOBS_PAGE_SIZE}
+                    onPageChange={(nextPage) => {
+                      setPageState({ sig: filterSignature, page: nextPage });
+                      if (typeof window !== "undefined") {
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }
+                    }}
+                    itemLabel="tin tuyển dụng"
+                  />
+                </div>
+              )}
+            </>
           ) : (
             <div className="grid place-items-center rounded-xl bg-white py-14 text-center shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
               <Mascot pose="search" className="w-36" />

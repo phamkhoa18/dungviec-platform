@@ -7,22 +7,20 @@ import {
   enforceJobDeadlines,
   generateObjectId,
   readDb,
-  sanitizeUser,
   writeDb,
   type AiEvaluationRecord,
   type ApplicationRecord,
   type CvProfileRecord,
 } from "@/lib/db/store";
 import { cvFileUrl, saveCvFile } from "@/lib/files/cv-storage";
+import { listApplicationsFast } from "@/lib/hr/hr-queries";
 import {
   buildCvSnapshot,
   pushNotification,
-  publicCompany,
   scoreApplication,
 } from "@/lib/hr/hr-server";
 import { cvFieldsFromParsed } from "@/lib/profile/cv-record";
 import { isDeadlinePassed, normalizeStatus } from "@/lib/recruitment/status";
-import { matchesSearchQuery } from "@/lib/utils";
 
 /**
  * GET /api/applications
@@ -46,136 +44,27 @@ export async function GET(req: Request) {
   const statusParam = searchParams.get("status");
   const fitParam = searchParams.get("fit");
   const q = (searchParams.get("q") || "").trim();
+  const sortBy = searchParams.get("sortBy") || "score_desc";
   const minScore = Number(searchParams.get("minScore") || 0);
   const page = Math.max(1, Number(searchParams.get("page") || 1));
   const limit = Math.min(200, Math.max(0, Number(searchParams.get("limit") || 0)));
+  const compact = searchParams.get("compact") === "1";
 
-  const db = await readDb();
-  await enforceJobDeadlines(db);
-
-  let apps = [...db.applications];
-  if (role === "candidate") {
-    apps = apps.filter((a) => a.candidate_id === sessionCtx.user.id);
-  } else {
-    const myCompany = db.companies.find((c) => c.hr_user_id === sessionCtx.user.id);
-    const myJobIds = new Set(
-      db.jobs
-        .filter((j) => j.hr_user_id === sessionCtx.user.id || (myCompany && j.company_id === myCompany.id))
-        .map((j) => j.id)
-    );
-    apps = apps.filter((a) => myJobIds.has(a.job_id));
-  }
-
-  if (jobIdParam && jobIdParam !== "all") {
-    apps = apps.filter((a) => String(a.job_id) === jobIdParam || a.job_object_id === jobIdParam);
-  }
-  if (statusParam && statusParam !== "all") {
-    apps = apps.filter((a) => normalizeStatus(a.status) === statusParam);
-  }
-
-  let enriched = apps.map((app) => {
-    const job = db.jobs.find((j) => j.id === app.job_id) || null;
-    const company = job ? db.companies.find((c) => c.id === job.company_id) || null : null;
-    const candidate = db.users.find((u) => u.id === app.candidate_id);
-    const cvProfile = db.cv_profiles.find((cv) => cv.id === app.cv_profile_id) || null;
-    const aiEvaluation = db.ai_evaluations.find((ev) => ev.application_id === app.id) || null;
-    const interviews = db.interviews
-      .filter((iv) => iv.application_id === app.id)
-      .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
-    const compactCv = cvProfile
-      ? {
-          ...cvProfile,
-          raw_text: null,
-          parsed_data: cvProfile.parsed_data
-            ? { ...cvProfile.parsed_data, experiences: cvProfile.parsed_data.experiences.slice(0, 1) }
-            : null,
-        }
-      : null;
-    const compactSnapshot = app.cv_snapshot
-      ? {
-          ...app.cv_snapshot,
-          raw_text: null,
-          parsed_data: app.cv_snapshot.parsed_data
-            ? { ...app.cv_snapshot.parsed_data, experiences: app.cv_snapshot.parsed_data.experiences.slice(0, 1) }
-            : null,
-        }
-      : null;
-    return {
-      ...app,
-      cv_snapshot: compactSnapshot,
-      status: normalizeStatus(app.status),
-      job,
-      company: publicCompany(company),
-      candidate: candidate ? sanitizeUser(candidate) : null,
-      cv_profile: compactCv,
-      candidate_profile: null,
-      ai_evaluation: aiEvaluation,
-      ai_is_stale: !!(aiEvaluation?.jd_hash && job?.jd_hash && aiEvaluation.jd_hash !== job.jd_hash),
-      interviews,
-      notes_count: db.application_notes.filter((n) => n.application_id === app.id).length,
-      is_new: !app.viewed_by_hr_at,
-    };
+  const result = await listApplicationsFast({
+    userId: sessionCtx.user.id,
+    role,
+    jobId: jobIdParam,
+    status: statusParam,
+    fit: fitParam,
+    q,
+    minScore,
+    sortBy,
+    page,
+    limit,
+    compact,
   });
 
-  if (fitParam && fitParam !== "all") {
-    if (fitParam === "pending_evaluation") {
-      enriched = enriched.filter(
-        (item) =>
-          !item.ai_evaluation ||
-          item.ai_evaluation.evaluation_status === "pending_evaluation"
-      );
-    } else {
-      enriched = enriched.filter(
-        (item) =>
-          item.ai_evaluation?.evaluation_status !== "pending_evaluation" &&
-          item.ai_evaluation?.predicted_label === fitParam
-      );
-    }
-  }
-  if (minScore > 0) {
-    enriched = enriched.filter((item) => (item.ai_evaluation?.match_score ?? 0) >= minScore);
-  }
-  if (q && role === "hr") {
-    enriched = enriched.filter((item) =>
-      matchesSearchQuery(
-        q,
-        item.candidate?.full_name,
-        item.candidate?.email,
-        item.job?.title,
-        ...(item.cv_profile?.extracted_skills ?? []),
-        ...(item.ai_evaluation?.matched_skills ?? [])
-      )
-    );
-  }
-
-  // QT-04: kết quả AI, ghi chú và đánh giá nội bộ chỉ dành cho HR
-  if (role === "candidate") {
-    enriched = enriched.map((item) => ({
-      ...item,
-      ai_evaluation: null,
-      ai_is_stale: false,
-      hr_notes: null,
-      rating: null,
-      tags: [],
-      rejection_reason: null,
-      notes_count: 0,
-      interviews: item.interviews.map((iv) => ({ ...iv, feedback: null })),
-      status_history: (item.status_history || []).map((h) => ({ ...h, note: null })),
-    }));
-  }
-
-  // UC-04: xếp theo điểm phù hợp AI giảm dần (HR) / mới nhất trước (ứng viên)
-  enriched.sort((a, b) => {
-    if (role === "candidate") return b.applied_at.localeCompare(a.applied_at);
-    const scoreA = a.ai_evaluation?.match_score ?? -1;
-    const scoreB = b.ai_evaluation?.match_score ?? -1;
-    if (scoreB !== scoreA) return scoreB - scoreA;
-    return b.id - a.id;
-  });
-
-  const total = enriched.length;
-  const paged = limit > 0 ? enriched.slice((page - 1) * limit, page * limit) : enriched;
-  return NextResponse.json({ applications: paged, total, page, limit: limit || total });
+  return NextResponse.json(result);
 }
 
 /**

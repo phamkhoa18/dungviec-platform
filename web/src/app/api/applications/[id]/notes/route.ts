@@ -1,20 +1,22 @@
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/db/server-auth";
 import { generateObjectId, writeDb } from "@/lib/db/store";
+import { getApplicationNotesFast } from "@/lib/hr/hr-queries";
 import { findOwnedApplication, jsonError, requireHr } from "@/lib/hr/hr-server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** GET /api/applications/[id]/notes — Ghi chú nội bộ của HR (mới nhất trước). */
 export async function GET(_req: Request, context: Ctx) {
-  const auth = await requireHr();
-  if (!auth.ok) return auth.response;
+  const session = await getSessionUser();
+  if (!session) return jsonError("Vui lòng đăng nhập.", 401);
+  if (session.user.role !== "hr") {
+    return jsonError("Chức năng này chỉ dành cho Nhà tuyển dụng.", 403);
+  }
   const { id } = await context.params;
-  const found = findOwnedApplication(auth.db, id, auth.session.user.id, auth.company);
-  if ("error" in found) return found.error;
-  const notes = auth.db.application_notes
-    .filter((n) => n.application_id === found.app.id)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return NextResponse.json({ notes });
+  const res = await getApplicationNotesFast({ idOrHex: id, userId: session.user.id });
+  if (res.status !== 200) return jsonError(res.error, res.status);
+  return NextResponse.json({ notes: res.notes });
 }
 
 /** POST /api/applications/[id]/notes { content } — Thêm ghi chú (có tác giả, thời gian). */
