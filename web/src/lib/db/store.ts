@@ -257,7 +257,7 @@ function buildInitialDatabase(): DatabaseDocument {
       name: "CÔNG TY CỔ PHẦN DỊCH VỤ DI ĐỘNG TRỰC TUYẾN",
       tax_code: "0305289153",
       verified: true,
-      logo_url: "/logos/momo.svg",
+      logo_url: "/logos/momo.png",
       website: "https://momo.vn",
       address: "Tầng 6, Toà nhà Phú Mỹ Hưng, số 8 đường Hoàng Văn Thái, Phường Tân Mỹ, TP Hồ Chí Minh",
       description:

@@ -167,7 +167,7 @@ export function resolveMediaDiskPath(
   return full;
 }
 
-/** Chỉ xóa file do người dùng upload vào web/storage/media/; giữ nguyên các file seed /logos/*.svg. */
+/** Chỉ xóa file do người dùng upload vào web/storage/media/; giữ nguyên các file seed /logos/*. */
 export function deleteMediaByUrl(url: string | null | undefined): void {
   if (!url || !url.startsWith("/api/files/media/")) return;
   const rest = url.slice("/api/files/media/".length);
