@@ -14,6 +14,7 @@ import {
   Search,
   Sparkles,
   Star,
+  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/hr/hr-shell";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -68,7 +69,7 @@ import {
   type HrStatus,
 } from "@/lib/hr-types";
 import { REJECTION_REASONS } from "@/lib/recruitment/status";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 const filterTrigger =
   "h-9 w-full rounded-[10px] border-[#D9D9D9] bg-white text-[13px] font-medium";
@@ -245,29 +246,46 @@ function CandidatesViewContent({
     [jobId, jobsQ.data]
   );
 
+  const hasActiveFilters =
+    jobId !== "all" ||
+    fit !== "all" ||
+    status !== "all" ||
+    query.trim() !== "";
+
+  const resetFilters = () => {
+    setJobId("all");
+    setFit("all");
+    setStatus("all");
+    setQuery("");
+  };
+
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     const filtered = (appsQ.data ?? []).filter((a) => {
       if (jobId !== "all" && String(a.job_id) !== jobId) return false;
-      if (fit !== "all" && a.ai_evaluation?.predicted_label !== fit)
-        return false;
+      if (fit !== "all") {
+        const evalStatus = a.ai_evaluation?.evaluation_status;
+        if (fit === "pending_evaluation") {
+          if (a.ai_evaluation && evalStatus !== "pending_evaluation") {
+            return false;
+          }
+        } else if (
+          evalStatus === "pending_evaluation" ||
+          a.ai_evaluation?.predicted_label !== fit
+        ) {
+          return false;
+        }
+      }
       if (status !== "all" && toHrStatus(a.status) !== status) return false;
       if (!q) return true;
-      const name = (a.candidate?.full_name ?? "").toLowerCase();
-      const email = (a.candidate?.email ?? "").toLowerCase();
-      const jobTitle = (a.job?.title ?? "").toLowerCase();
-      const skills = [
+      return matchesSearchQuery(
+        q,
+        a.candidate?.full_name,
+        a.candidate?.email,
+        a.job?.title,
         ...(a.cv_profile?.extracted_skills ?? []),
         ...(a.ai_evaluation?.matched_skills ?? []),
-        ...(a.tags ?? []),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return (
-        name.includes(q) ||
-        email.includes(q) ||
-        jobTitle.includes(q) ||
-        skills.includes(q)
+        ...(a.tags ?? [])
       );
     });
 
@@ -441,6 +459,7 @@ function CandidatesViewContent({
                 {FIT_META[f].label} ({FIT_META[f].range})
               </SelectItem>
             ))}
+            <SelectItem value="pending_evaluation">Chờ chấm điểm AI</SelectItem>
           </FilterField>
 
           <FilterField
@@ -463,6 +482,18 @@ function CandidatesViewContent({
             <span className="font-semibold text-[#64748B]">
               Hiển thị <strong>{visible.length}</strong> hồ sơ
             </span>
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={resetFilters}
+                className="h-6.5 gap-1 rounded-full border-[#E2E8F0] px-2.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+              >
+                <X className="size-3" />
+                Xóa bộ lọc
+              </Button>
+            )}
             {checkedIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-[#EBF2FF] px-3 py-1">
                 <CheckSquare className="size-3.5 text-[#306BD9]" />
@@ -583,9 +614,19 @@ function CandidatesViewContent({
                 : "Hãy thử bỏ bớt điều kiện lọc hoặc từ khóa tìm kiếm."
             }
             action={
-              selectedJob &&
-              (selectedJob.status === "active" ||
-                selectedJob.status === "draft") ? (
+              (appsQ.data?.length ?? 0) > 0 && hasActiveFilters ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={resetFilters}
+                  className="h-10 gap-1.5 rounded-full border-[#CBD5E1] px-5 text-[13.5px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
+                >
+                  <X className="size-4" />
+                  Xóa bộ lọc đang chọn
+                </Button>
+              ) : selectedJob &&
+                (selectedJob.status === "active" ||
+                  selectedJob.status === "draft") ? (
                 <Button
                   type="button"
                   onClick={() => setAutofillOpen(true)}

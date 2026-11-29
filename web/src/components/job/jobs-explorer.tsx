@@ -27,22 +27,52 @@ import {
   LocationPicker,
   type SingleLocationValue,
 } from "@/components/shared/location-picker";
-import { removeVietnameseTones } from "@/lib/utils";
+import { EMPLOYMENT_TYPES } from "@/lib/hr/job-presets";
+import { matchesSearchQuery, removeVietnameseTones } from "@/lib/utils";
 import { provinceKey } from "@/lib/services/location-types";
 import { categories, type Job } from "@/lib/data";
 
-const types = ["Toàn thời gian", "Bán thời gian", "Làm việc từ xa (Remote)"];
-const levels = ["Không yêu cầu", "1 - 2 năm", "Từ 3 năm trở lên"];
+const types = EMPLOYMENT_TYPES;
+const levels = [
+  "Không yêu cầu / Dưới 1 năm",
+  "1 - 2 năm",
+  "Từ 3 năm trở lên",
+];
+
+function matchesJobType(job: Job, selectedTypes: string[]): boolean {
+  if (!selectedTypes.length) return true;
+  const normType = removeVietnameseTones(job.type || "");
+  const isJobRemote =
+    normType.includes("remote") ||
+    normType.includes("tu xa") ||
+    provinceKey(job.location || "") === "remote";
+  return selectedTypes.some((sel) => {
+    if (sel === job.type) return true;
+    const normSel = removeVietnameseTones(sel);
+    if (normSel.includes("remote") && isJobRemote) return true;
+    return normSel === normType;
+  });
+}
 
 function matchesExperienceLevel(expStr: string, selectedLevels: string[]): boolean {
   if (!selectedLevels.length) return true;
-  const s = (expStr || "").toLowerCase();
+  const s = removeVietnameseTones(expStr || "");
   const m = s.match(/(\d+(?:[.,]\d+)?)/);
   const rawNum = m ? Number(m[1].replace(",", ".")) : 0;
-  const years = s.includes("tháng") || s.includes("month") ? rawNum / 12 : rawNum;
+  const years = s.includes("thang") || s.includes("month") ? rawNum / 12 : rawNum;
+  const isUnder1 =
+    s.includes("khong") ||
+    s.includes("duoi") ||
+    s.includes("fresher") ||
+    s.includes("thuc tap") ||
+    s.includes("moi tot nghiep") ||
+    years < 1;
+
   return selectedLevels.some((lv) => {
-    if (lv === "Không yêu cầu") return s.includes("không") || years === 0;
-    if (lv === "1 - 2 năm") return years > 0 && years < 3;
+    if (lv === "Không yêu cầu / Dưới 1 năm" || lv === "Không yêu cầu") {
+      return isUnder1;
+    }
+    if (lv === "1 - 2 năm") return !isUnder1 && years >= 1 && years < 3;
     if (lv === "Từ 3 năm trở lên") return years >= 3 || s.includes("senior");
     return false;
   });
@@ -64,6 +94,8 @@ export function JobsExplorer({ jobs }: { jobs: Job[] }) {
       initialQ={sp.get("q") ?? ""}
       initialCats={sp.get("nganh") ? [sp.get("nganh")!] : []}
       initialCity={sp.get("dia-diem") ?? ""}
+      initialTypes={sp.get("hinh-thuc") ? [sp.get("hinh-thuc")!] : []}
+      initialSort={sp.get("sap-xep") === "luong" ? "luong" : "moi"}
     />
   );
 }
@@ -73,18 +105,22 @@ function JobsExplorerInner({
   initialQ,
   initialCats,
   initialCity,
+  initialTypes,
+  initialSort,
 }: {
   jobs: Job[];
   initialQ: string;
   initialCats: string[];
   initialCity: string;
+  initialTypes: string[];
+  initialSort: string;
 }) {
   const [q, setQ] = useState(initialQ);
   const [cats, setCats] = useState<string[]>(initialCats);
   const [city, setCity] = useState<string>(initialCity);
-  const [tps, setTps] = useState<string[]>([]);
+  const [tps, setTps] = useState<string[]>(initialTypes);
   const [lvs, setLvs] = useState<string[]>([]);
-  const [sort, setSort] = useState("moi");
+  const [sort, setSort] = useState(initialSort);
 
   const pickerValue: SingleLocationValue = useMemo(
     () => ({ city: city || "Toàn quốc" }),
@@ -92,29 +128,42 @@ function JobsExplorerInner({
   );
 
   const list = useMemo(() => {
-    const kw = removeVietnameseTones(q);
     const cityKw = provinceKey(city);
 
     let r = jobs.filter((j) => {
-      const skillsText = (j.requiredSkills || []).map((s) => removeVietnameseTones(s)).join(" ");
-      const matchKeyword =
-        !kw ||
-        removeVietnameseTones(j.title).includes(kw) ||
-        removeVietnameseTones(j.companyName || "").includes(kw) ||
-        removeVietnameseTones(j.location).includes(kw) ||
-        skillsText.includes(kw) ||
-        j.tags.some((t) => removeVietnameseTones(t).includes(kw));
+      const matchKeyword = matchesSearchQuery(
+        q,
+        j.title,
+        j.companyName,
+        j.location,
+        j.city,
+        j.companyField,
+        j.salary,
+        j.requiredSkills,
+        j.tags
+      );
+
+      const isJobRemote =
+        provinceKey(j.city) === "remote" ||
+        provinceKey(j.location).includes("remote") ||
+        removeVietnameseTones(j.type || "").includes("remote") ||
+        removeVietnameseTones(j.type || "").includes("tu xa");
 
       const matchCity =
         !cityKw ||
-        provinceKey(j.city) === cityKw ||
-        provinceKey(j.location).includes(cityKw);
+        (cityKw === "remote"
+          ? isJobRemote
+          : provinceKey(j.city) === cityKw ||
+            provinceKey(j.location).includes(cityKw) ||
+            j.location
+              .split(",")
+              .some((part) => provinceKey(part) === cityKw));
 
       return (
         matchKeyword &&
         matchCity &&
         (!cats.length || cats.includes(j.category)) &&
-        (!tps.length || tps.includes(j.type)) &&
+        matchesJobType(j, tps) &&
         matchesExperienceLevel(j.level, lvs)
       );
     });
@@ -282,6 +331,47 @@ function JobsExplorerInner({
                 <X className="size-3" />
               </Button>
             ))}
+            {tps.map((t) => (
+              <Button
+                key={t}
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setTps(toggle(tps, t))}
+                className="h-auto gap-1 rounded-full bg-[#EBF2FF] px-2.5 py-0.5 text-[12px] font-semibold text-[#306BD9] hover:bg-[#DBEAFE] hover:text-[#306BD9]"
+              >
+                {t}
+                <X className="size-3" />
+              </Button>
+            ))}
+            {lvs.map((lv) => (
+              <Button
+                key={lv}
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setLvs(toggle(lvs, lv))}
+                className="h-auto gap-1 rounded-full bg-[#EBF2FF] px-2.5 py-0.5 text-[12px] font-semibold text-[#306BD9] hover:bg-[#DBEAFE] hover:text-[#306BD9]"
+              >
+                {lv}
+                <X className="size-3" />
+              </Button>
+            ))}
+            {(q.trim() ||
+              city ||
+              cats.length > 0 ||
+              tps.length > 0 ||
+              lvs.length > 0) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={reset}
+                className="h-auto rounded-full px-2 py-0.5 text-[12px] font-semibold text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#222222]"
+              >
+                Xoá lọc
+              </Button>
+            )}
           </div>
 
           {list.length ? (

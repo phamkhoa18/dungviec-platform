@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDropzone } from "react-dropzone";
@@ -30,6 +30,7 @@ import {
   Check,
   X,
   Pencil,
+  Search,
 } from "lucide-react";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
@@ -51,10 +52,12 @@ import { useAuth } from "@/hooks/use-auth";
 import { CandidateProfileTab } from "@/components/candidate/profile/candidate-profile-tab";
 import { extractionLabel } from "@/lib/profile/cv-record";
 import {
+  ALL_STATUSES,
   CANDIDATE_CAN_WITHDRAW,
   normalizeStatus,
   STATUS_META as RECRUITMENT_STATUS_META,
 } from "@/lib/recruitment/status";
+import { matchesSearchQuery } from "@/lib/utils";
 import type {
   AiEvaluationRecord,
   ApplicationRecord,
@@ -178,6 +181,30 @@ export function CandidateAccountClient({
 
   const [busyCvId, setBusyCvId] = useState<number | null>(null);
   const [busyAppId, setBusyAppId] = useState<number | null>(null);
+  const [appQuery, setAppQuery] = useState("");
+  const [appStatusFilter, setAppStatusFilter] = useState<string>("all");
+
+  const filteredApplications = useMemo(() => {
+    const q = appQuery.trim();
+    return applications.filter((app) => {
+      if (
+        appStatusFilter !== "all" &&
+        normalizeStatus(app.status) !== appStatusFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return matchesSearchQuery(
+        q,
+        app.job?.title,
+        app.company?.company_name,
+        app.job?.location,
+        app.cv_snapshot?.cv_title,
+        app.cv_profile?.cv_title,
+        app.cv_profile?.file_name
+      );
+    });
+  }, [applications, appQuery, appStatusFilter]);
   const [busyInterviewId, setBusyInterviewId] = useState<number | null>(null);
   const [rescheduleModal, setRescheduleModal] = useState<{
     interviewId: number;
@@ -1110,7 +1137,107 @@ export function CandidateAccountClient({
                       </Button>
                     </div>
                   ) : (
-                    applications.map((app) => {
+                    <>
+                      {/* Thanh tìm kiếm & lọc trạng thái đơn ứng tuyển */}
+                      <div className="rounded-[16px] border border-[#E2E8F0] bg-white p-4 shadow-2xs">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="relative flex-1 sm:max-w-sm">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]" />
+                            <Input
+                              value={appQuery}
+                              onChange={(e) => setAppQuery(e.target.value)}
+                              placeholder="Tìm theo vị trí, công ty, tên CV..."
+                              aria-label="Tìm việc làm đã ứng tuyển"
+                              className="h-9 rounded-full border-[#E2E8F0] pl-9 text-[13px]"
+                            />
+                          </div>
+                          <div className="flex items-center gap-2 text-[12.5px] text-[#64748B]">
+                            <span>
+                              Hiển thị{" "}
+                              <strong className="text-[#222222]">
+                                {filteredApplications.length}
+                              </strong>{" "}
+                              / {applications.length} hồ sơ
+                            </span>
+                            {(appQuery.trim() || appStatusFilter !== "all") && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => {
+                                  setAppQuery("");
+                                  setAppStatusFilter("all");
+                                }}
+                                className="h-7 rounded-full px-2.5 text-[12px] font-semibold text-[#306BD9] hover:bg-[#EBF2FF]"
+                              >
+                                <X className="size-3" />
+                                Xóa lọc
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant={appStatusFilter === "all" ? "default" : "outline"}
+                            onClick={() => setAppStatusFilter("all")}
+                            className={
+                              appStatusFilter === "all"
+                                ? "h-7 rounded-full bg-[#306BD9] px-3 text-[12px] font-bold text-white hover:bg-[#2458BD]"
+                                : "h-7 rounded-full border-[#E2E8F0] px-3 text-[12px] font-semibold text-[#555555]"
+                            }
+                          >
+                            Tất cả ({applications.length})
+                          </Button>
+                          {ALL_STATUSES.map((st) => {
+                            const count = applications.filter(
+                              (a) => normalizeStatus(a.status) === st
+                            ).length;
+                            if (count === 0) return null;
+                            const active = appStatusFilter === st;
+                            return (
+                              <Button
+                                key={st}
+                                type="button"
+                                size="xs"
+                                variant={active ? "default" : "outline"}
+                                onClick={() => setAppStatusFilter(st)}
+                                className={
+                                  active
+                                    ? "h-7 rounded-full bg-[#306BD9] px-3 text-[12px] font-bold text-white hover:bg-[#2458BD]"
+                                    : "h-7 rounded-full border-[#E2E8F0] px-3 text-[12px] font-semibold text-[#555555]"
+                                }
+                              >
+                                {RECRUITMENT_STATUS_META[st].candidateLabel} ({count})
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {filteredApplications.length === 0 ? (
+                        <div className="rounded-[16px] border border-dashed border-[#CBD5E1] bg-white p-8 text-center">
+                          <p className="text-[14.5px] font-bold text-[#222222]">
+                            Không tìm thấy hồ sơ ứng tuyển khớp bộ lọc
+                          </p>
+                          <p className="mt-1 text-[12.5px] text-[#666666]">
+                            Thử nhập từ khóa khác hoặc đặt lại bộ lọc trạng thái.
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                              setAppQuery("");
+                              setAppStatusFilter("all");
+                            }}
+                            className="mt-3 rounded-full border-[#CBD5E1] px-5 text-[12.5px] font-bold text-[#334155]"
+                          >
+                            Xóa bộ lọc
+                          </Button>
+                        </div>
+                      ) : (
+                        filteredApplications.map((app) => {
                       const normStatus = normalizeStatus(app.status);
                       const stMeta = RECRUITMENT_STATUS_META[normStatus];
                       const canWithdraw = CANDIDATE_CAN_WITHDRAW.includes(normStatus);
@@ -1410,6 +1537,8 @@ export function CandidateAccountClient({
                         </article>
                       );
                     })
+                      )}
+                    </>
                   )}
                 </section>
               )}

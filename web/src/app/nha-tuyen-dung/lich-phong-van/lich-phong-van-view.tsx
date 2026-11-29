@@ -9,6 +9,7 @@ import {
   Download,
   ExternalLink,
   MapPin,
+  Search,
   Star,
   UserRound,
   Video,
@@ -20,6 +21,7 @@ import {
 } from "@/components/hr/interview-dialog";
 import { EmptyState, ErrorState, Panel } from "@/components/hr/ui-parts";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   interviewIcsUrl,
@@ -27,7 +29,7 @@ import {
   useUpdateInterview,
 } from "@/hooks/hr/use-hr-data";
 import type { InterviewWithMeta } from "@/lib/hr-types";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 type FilterKey =
   | "all"
@@ -82,6 +84,7 @@ export default function HrInterviewsPage() {
   const updateInterview = useUpdateInterview();
 
   const [tab, setTab] = useState<FilterKey>("all");
+  const [query, setQuery] = useState("");
   const [editingInterview, setEditingInterview] =
     useState<InterviewWithMeta | null>(null);
   const [scorecardInterview, setScorecardInterview] =
@@ -91,27 +94,35 @@ export default function HrInterviewsPage() {
 
   const filtered = useMemo(() => {
     const nowIso = new Date().toISOString();
+    const q = query.trim();
     return list.filter((iv) => {
-      if (tab === "all") return true;
+      let matchTab = true;
       if (tab === "upcoming") {
-        return (
+        matchTab =
           iv.scheduled_at >= nowIso &&
           iv.status !== "cancelled" &&
-          iv.candidate_response !== "declined"
-        );
-      }
-      if (tab === "confirmed") {
-        return iv.status === "scheduled" && iv.candidate_response === "accepted";
-      }
-      if (tab === "reschedule_requested") {
-        return (
+          iv.candidate_response !== "declined";
+      } else if (tab === "confirmed") {
+        matchTab = iv.status === "scheduled" && iv.candidate_response === "accepted";
+      } else if (tab === "reschedule_requested") {
+        matchTab =
           iv.status === "scheduled" &&
-          iv.candidate_response === "reschedule_requested"
-        );
+          iv.candidate_response === "reschedule_requested";
+      } else if (tab !== "all") {
+        matchTab = iv.status === tab;
       }
-      return iv.status === tab;
+      if (!matchTab) return false;
+      if (!q) return true;
+      return matchesSearchQuery(
+        q,
+        iv.candidate_name,
+        iv.candidate_email,
+        iv.job_title,
+        iv.interviewer,
+        iv.location
+      );
     });
-  }, [list, tab]);
+  }, [list, tab, query]);
 
   // Nhóm các buổi phỏng vấn theo ngày (YYYY-MM-DD)
   const grouped = useMemo(() => {
@@ -154,33 +165,46 @@ export default function HrInterviewsPage() {
         }
       />
 
-      <div
-        className="mb-4 flex flex-wrap gap-1.5"
-        role="tablist"
-        aria-label="Lọc lịch phỏng vấn"
-      >
-        {FILTER_TABS.map((t) => {
-          const active = tab === t.key;
-          return (
-            <Button
-              key={t.key}
-              type="button"
-              role="tab"
-              variant={active ? "default" : "outline"}
-              size="sm"
-              aria-selected={active}
-              onClick={() => setTab(t.key)}
-              className={cn(
-                "h-8 rounded-full px-3.5 text-[12.5px] font-bold",
-                active
-                  ? "border-transparent bg-[#306BD9] text-white hover:bg-[#2458BD]"
-                  : "border-black/[0.06] bg-white text-[#555555] hover:bg-[#F5F7FB] hover:text-[#222222]"
-              )}
-            >
-              {t.label}
-            </Button>
-          );
-        })}
+      <div className="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="tablist"
+          aria-label="Lọc lịch phỏng vấn"
+        >
+          {FILTER_TABS.map((t) => {
+            const active = tab === t.key;
+            return (
+              <Button
+                key={t.key}
+                type="button"
+                role="tab"
+                variant={active ? "default" : "outline"}
+                size="sm"
+                aria-selected={active}
+                onClick={() => setTab(t.key)}
+                className={cn(
+                  "h-8 rounded-full px-3.5 text-[12.5px] font-bold",
+                  active
+                    ? "border-transparent bg-[#306BD9] text-white hover:bg-[#2458BD]"
+                    : "border-black/[0.06] bg-white text-[#555555] hover:bg-[#F5F7FB] hover:text-[#222222]"
+                )}
+              >
+                {t.label}
+              </Button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full lg:w-72">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm ứng viên, tin tuyển dụng..."
+            aria-label="Tìm lịch phỏng vấn"
+            className="h-9 rounded-full border-black/[0.08] bg-white pl-9 text-[13px]"
+          />
+        </div>
       </div>
 
       {interviewsQ.isLoading ? (
@@ -199,15 +223,37 @@ export default function HrInterviewsPage() {
       ) : grouped.length === 0 ? (
         <Panel>
           <EmptyState
-            title="Chưa có lịch phỏng vấn nào ở mục này"
-            hint="Bạn có thể đặt lịch phỏng vấn trực tiếp từ trang chi tiết ứng viên."
+            title={
+              list.length > 0 && (tab !== "all" || query.trim() !== "")
+                ? "Không tìm thấy lịch phỏng vấn khớp bộ lọc"
+                : "Chưa có lịch phỏng vấn nào ở mục này"
+            }
+            hint={
+              list.length > 0 && (tab !== "all" || query.trim() !== "")
+                ? "Hãy thử bỏ từ khóa tìm kiếm hoặc chọn mục Tất cả."
+                : "Bạn có thể đặt lịch phỏng vấn trực tiếp từ trang chi tiết ứng viên."
+            }
             action={
-              <Link
-                href="/nha-tuyen-dung/ung-vien"
-                className="inline-flex h-10 items-center rounded-full bg-[#306BD9] px-6 text-[13px] font-bold text-white hover:bg-[#2458BD]"
-              >
-                Đến danh sách ứng viên
-              </Link>
+              list.length > 0 && (tab !== "all" || query.trim() !== "") ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setTab("all");
+                    setQuery("");
+                  }}
+                  className="h-10 rounded-full border-[#CBD5E1] px-6 text-[13px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
+                >
+                  Xóa bộ lọc
+                </Button>
+              ) : (
+                <Link
+                  href="/nha-tuyen-dung/ung-vien"
+                  className="inline-flex h-10 items-center rounded-full bg-[#306BD9] px-6 text-[13px] font-bold text-white hover:bg-[#2458BD]"
+                >
+                  Đến danh sách ứng viên
+                </Link>
+              )
             }
           />
         </Panel>

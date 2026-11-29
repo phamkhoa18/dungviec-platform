@@ -22,6 +22,7 @@ import {
 } from "@/lib/hr/hr-server";
 import { cvFieldsFromParsed } from "@/lib/profile/cv-record";
 import { isDeadlinePassed, normalizeStatus } from "@/lib/recruitment/status";
+import { matchesSearchQuery } from "@/lib/utils";
 
 /**
  * GET /api/applications
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
   const jobIdParam = searchParams.get("jobId");
   const statusParam = searchParams.get("status");
   const fitParam = searchParams.get("fit");
-  const q = (searchParams.get("q") || "").trim().toLowerCase();
+  const q = (searchParams.get("q") || "").trim();
   const minScore = Number(searchParams.get("minScore") || 0);
   const page = Math.max(1, Number(searchParams.get("page") || 1));
   const limit = Math.min(200, Math.max(0, Number(searchParams.get("limit") || 0)));
@@ -117,17 +118,33 @@ export async function GET(req: Request) {
   });
 
   if (fitParam && fitParam !== "all") {
-    enriched = enriched.filter((item) => item.ai_evaluation?.predicted_label === fitParam);
+    if (fitParam === "pending_evaluation") {
+      enriched = enriched.filter(
+        (item) =>
+          !item.ai_evaluation ||
+          item.ai_evaluation.evaluation_status === "pending_evaluation"
+      );
+    } else {
+      enriched = enriched.filter(
+        (item) =>
+          item.ai_evaluation?.evaluation_status !== "pending_evaluation" &&
+          item.ai_evaluation?.predicted_label === fitParam
+      );
+    }
   }
   if (minScore > 0) {
     enriched = enriched.filter((item) => (item.ai_evaluation?.match_score ?? 0) >= minScore);
   }
   if (q && role === "hr") {
-    enriched = enriched.filter(
-      (item) =>
-        (item.candidate?.full_name || "").toLowerCase().includes(q) ||
-        (item.candidate?.email || "").toLowerCase().includes(q) ||
-        (item.job?.title || "").toLowerCase().includes(q)
+    enriched = enriched.filter((item) =>
+      matchesSearchQuery(
+        q,
+        item.candidate?.full_name,
+        item.candidate?.email,
+        item.job?.title,
+        ...(item.cv_profile?.extracted_skills ?? []),
+        ...(item.ai_evaluation?.matched_skills ?? [])
+      )
     );
   }
 

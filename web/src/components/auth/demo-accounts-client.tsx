@@ -42,7 +42,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CompanyLogoFrame, UserAvatar } from "@/components/shared/user-avatar";
 import { useAuth } from "@/hooks/use-auth";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 export interface DemoHrAccount {
   id: number;
@@ -260,33 +260,35 @@ export function DemoAccountsClient({
   }, [candidateAccounts, hrAccounts]);
 
   const filteredHrs = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     return hrAccounts.filter((item) => {
       if (hrFilter === "with_jobs" && item.jobsCount === 0) return false;
       if (hrFilter === "demo_pw" && !item.hasDemoPassword) return false;
       if (!q) return true;
-      return (
-        item.email.toLowerCase().includes(q) ||
-        item.fullName.toLowerCase().includes(q) ||
-        item.companyName.toLowerCase().includes(q) ||
-        (item.taxCode || "").toLowerCase().includes(q) ||
-        (item.field || "").toLowerCase().includes(q)
+      return matchesSearchQuery(
+        q,
+        item.email,
+        item.fullName,
+        item.companyName,
+        item.taxCode,
+        item.field
       );
     });
   }, [hrAccounts, hrFilter, search]);
 
   const filteredCandidates = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     return candidateAccounts.filter((item) => {
       if (candFilter === "with_apps" && item.applicationsCount === 0) return false;
       if (candFilter === "featured" && !item.isFeatured) return false;
       if (!q) return true;
-      return (
-        item.email.toLowerCase().includes(q) ||
-        item.fullName.toLowerCase().includes(q) ||
-        (item.primaryCvName || "").toLowerCase().includes(q) ||
-        (item.headline || "").toLowerCase().includes(q) ||
-        item.topSkills.some((s) => s.toLowerCase().includes(q))
+      return matchesSearchQuery(
+        q,
+        item.email,
+        item.fullName,
+        item.primaryCvName,
+        item.headline,
+        ...item.topSkills
       );
     });
   }, [candFilter, candidateAccounts, search]);

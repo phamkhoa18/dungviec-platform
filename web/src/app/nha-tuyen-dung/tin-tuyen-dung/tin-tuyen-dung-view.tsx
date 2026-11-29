@@ -48,7 +48,7 @@ import {
   JOB_STATUS_META,
   vnToday,
 } from "@/lib/recruitment/status";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 const TABS: { key: "all" | JobStatus; label: string }[] = [
   { key: "all", label: "Tất cả" },
@@ -89,7 +89,7 @@ export default function HrJobsPage() {
   const jobs = useMemo(() => jobsQ.data ?? [], [jobsQ.data]);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     return jobs.filter((j) => {
       if (tab === "all") {
         // Mặc định tab "Tất cả" ẩn tin đã lưu trữ trừ khi tìm kiếm hoặc sang tab Lưu trữ
@@ -97,12 +97,13 @@ export default function HrJobsPage() {
       } else if (j.status !== tab) {
         return false;
       }
-      if (!q) return true;
-      return (
-        j.title.toLowerCase().includes(q) ||
-        j.location.toLowerCase().includes(q) ||
-        j.job_category.toLowerCase().includes(q) ||
-        j.required_skills.some((s) => s.toLowerCase().includes(q))
+      return matchesSearchQuery(
+        q,
+        j.title,
+        j.location,
+        j.job_category,
+        j.employment_type,
+        j.required_skills
       );
     });
   }, [jobs, tab, query]);
