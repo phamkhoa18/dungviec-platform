@@ -157,7 +157,7 @@ export async function callPythonEvaluateFit(params: {
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), 30000);
     const res = await fetch(`${AI_SERVICE_URL}/api/v1/evaluate-fit`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -209,7 +209,7 @@ export async function callPythonEvaluateFitBatch(params: {
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
+    const timer = setTimeout(() => controller.abort(), 180_000);
     const res = await fetch(`${AI_SERVICE_URL}/api/v1/evaluate-fit-batch`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
