@@ -6,7 +6,7 @@ import {
   type DemoCandidateAccount,
   type DemoHrAccount,
 } from "@/components/auth/demo-accounts-client";
-import { MONGODB_DB_NAME, readDb, verifyPassword } from "@/lib/db/store";
+import { hashPassword, MONGODB_DB_NAME, readDb } from "@/lib/db/store";
 import { extractionLabel } from "@/lib/profile/cv-record";
 
 export const metadata = {
@@ -54,12 +54,13 @@ export default async function DemoAccountsPage() {
 
   const profileByUser = new Map(db.candidate_profiles.map((p) => [p.user_id, p]));
 
+  const demoPasswordHash = hashPassword("123456");
   let demoPasswordCount = 0;
   const hrAccounts: DemoHrAccount[] = [];
   const candidateAccounts: DemoCandidateAccount[] = [];
 
   for (const u of db.users) {
-    const hasDemoPassword = verifyPassword("123456", u.password_hash);
+    const hasDemoPassword = u.password_hash === demoPasswordHash;
     if (hasDemoPassword) demoPasswordCount += 1;
 
     if (u.role === "hr") {

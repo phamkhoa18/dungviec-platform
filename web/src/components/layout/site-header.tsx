@@ -9,6 +9,7 @@ import {
   Building2,
   FileCheck2,
   FileText,
+  KeyRound,
   LogOut,
   Settings,
   LayoutDashboard,
@@ -33,14 +34,20 @@ const candidateNav = [
   { href: "/", label: "Trang chủ", icon: Home },
   { href: "/viec-lam", label: "Việc làm", icon: Briefcase },
   { href: "/ung-vien/tai-khoan?tab=applications", label: "Đơn của tôi", icon: FileCheck2 },
+  { href: "/tai-khoan-demo", label: "TK Demo", icon: KeyRound },
 ];
 
-const guestNav = candidateNav.slice(0, 2);
+const guestNav = [
+  { href: "/", label: "Trang chủ", icon: Home },
+  { href: "/viec-lam", label: "Việc làm", icon: Briefcase },
+  { href: "/tai-khoan-demo", label: "TK Demo", icon: KeyRound },
+];
 
 const hrNav = [
   { href: "/", label: "Trang chủ", icon: Home },
   { href: "/viec-lam", label: "Việc làm", icon: Briefcase },
   { href: "/nha-tuyen-dung/tong-quan", label: "Quản lý tuyển dụng", icon: LayoutDashboard },
+  { href: "/tai-khoan-demo", label: "TK Demo", icon: KeyRound },
 ];
 
 const candidateMenu = [
