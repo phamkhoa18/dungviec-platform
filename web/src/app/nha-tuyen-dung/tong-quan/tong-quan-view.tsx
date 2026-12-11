@@ -13,13 +13,13 @@ import {
   FileText,
   Filter,
   Gauge,
-  PlusCircle,
+  Loader2,
   Sparkles,
   TrendingUp,
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { PageHeader, useJobDialog } from "@/components/hr/hr-shell";
+import { PageHeader } from "@/components/hr/hr-shell";
 import { EmptyState, ErrorState, Panel } from "@/components/hr/ui-parts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,9 +76,28 @@ const PERIOD_OPTIONS = [
   { days: 90, label: "90 ngày" },
 ] as const;
 
+/** Chia phần trăm bằng quy tắc số dư lớn nhất để tổng 3 nhóm luôn đúng 100%. */
+function splitFitPercentages(
+  good: number,
+  potential: number,
+  noFit: number
+): [number, number, number] {
+  const total = good + potential + noFit;
+  if (total <= 0) return [0, 0, 0];
+  const raw = [good, potential, noFit].map((v) => (v / total) * 100);
+  const floored = raw.map((v) => Math.floor(v));
+  const rem = 100 - floored.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < rem; i++) {
+    floored[order[i % order.length].idx] += 1;
+  }
+  return floored as [number, number, number];
+}
+
 export default function HrOverviewPage() {
   const { user, company } = useAuth();
-  const { openJobForm } = useJobDialog();
   const [days, setDays] = useState<number>(30);
   const analyticsQ = useHrAnalytics(days);
 
@@ -88,6 +107,8 @@ export default function HrOverviewPage() {
     (data?.fit_distribution.good ?? 0) +
     (data?.fit_distribution.potential ?? 0) +
     (data?.fit_distribution.no_fit ?? 0);
+  const rejectedCount = data?.status_breakdown?.rejected ?? 0;
+  const pendingCount = data?.status_breakdown?.pending ?? 0;
 
   return (
     <>
@@ -99,35 +120,17 @@ export default function HrOverviewPage() {
             : "Bảng điều khiển tuyển dụng & phân tích hiệu quả AI"
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full bg-white p-1 ring-1 ring-black/[0.06]">
-              {PERIOD_OPTIONS.map((opt) => (
-                <Button
-                  key={opt.days}
-                  type="button"
-                  variant={days === opt.days ? "default" : "ghost"}
-                  size="sm"
-                  onClick={() => setDays(opt.days)}
-                  className={cn(
-                    "h-7.5 rounded-full px-3 text-[12px] font-bold",
-                    days === opt.days
-                      ? "bg-[#306BD9] text-white hover:bg-[#2458BD]"
-                      : "text-[#555555] hover:bg-transparent hover:text-[#222222]"
-                  )}
-                >
-                  {opt.label}
-                </Button>
-              ))}
-            </div>
-            <Button
-              type="button"
-              onClick={() => openJobForm(null)}
-              className="h-9 rounded-full bg-[#306BD9] px-4 text-[12.5px] font-bold text-white hover:bg-[#2458BD]"
-            >
-              <PlusCircle className="size-4" />
-              Đăng tin mới
-            </Button>
-          </div>
+          <Button
+            asChild
+            variant="outline"
+            className="h-9 gap-1.5 rounded-full border-[#DCE6F7] bg-white px-4 text-[12.5px] font-bold text-[#306BD9] hover:border-[#306BD9] hover:bg-[#F5F9FF] hover:text-[#306BD9]"
+          >
+            <Link href="/nha-tuyen-dung/ung-vien">
+              <Users className="size-3.5" />
+              Xem hồ sơ ứng viên
+              <ArrowRight className="size-3.5" />
+            </Link>
+          </Button>
         }
       />
 
@@ -191,9 +194,14 @@ export default function HrOverviewPage() {
                   : undefined
               }
               sub={
-                kpis.unviewed > 0
-                  ? `${kpis.unviewed} hồ sơ mới chưa xem`
-                  : "Đã xem toàn bộ hồ sơ mới"
+                [
+                  kpis.unviewed > 0
+                    ? `${kpis.unviewed} hồ sơ chưa xem`
+                    : "Đã xem hết hồ sơ mới",
+                  rejectedCount > 0 ? `${rejectedCount} đã từ chối` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               }
               href="/nha-tuyen-dung/ung-vien"
             />
@@ -231,7 +239,7 @@ export default function HrOverviewPage() {
                   </p>
                 </div>
                 <Link
-                  href="/nha-tuyen-dung/ung-vien"
+                  href="/nha-tuyen-dung/ung-vien?view=kanban"
                   className="text-[12.5px] font-bold text-[#306BD9] hover:underline"
                 >
                   Mở bảng Kanban &rarr;
@@ -240,16 +248,20 @@ export default function HrOverviewPage() {
 
               <div className="space-y-3">
                 {data.funnel
-                  .filter((step) => step.key !== "views" || step.value > 0)
+                  .filter(
+                    (step) =>
+                      step.key !== "views" ||
+                      (step.value > 0 && step.value >= kpis.total_applications)
+                  )
                   .map((step, idx, arr) => {
                     const maxVal = Math.max(
                       1,
                       ...arr.map((s) => s.value)
                     );
-                    const pctWidth = Math.max(
-                      6,
-                      Math.round((step.value / maxVal) * 100)
-                    );
+                    const pctWidth =
+                      step.value <= 0
+                        ? 0
+                        : Math.max(3, Math.round((step.value / maxVal) * 100));
                     const baseApps = Math.max(1, kpis.total_applications);
                     const rateLabel =
                       step.key === "views"
@@ -263,23 +275,53 @@ export default function HrOverviewPage() {
                           <span className="font-semibold text-[#334155]">
                             {idx + 1}. {step.label}
                           </span>
-                          <span className="font-bold text-[#1E3A8A] tabular-nums">
+                          <span
+                            className={cn(
+                              "font-bold tabular-nums",
+                              step.value > 0 ? "text-[#1E3A8A]" : "text-[#94A3B8]"
+                            )}
+                          >
                             {rateLabel}
                           </span>
                         </div>
                         <div className="h-2.5 overflow-hidden rounded-full bg-[#EEF2F6]">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#306BD9] to-[#60A5FA] transition-all"
-                            style={{ width: `${pctWidth}%` }}
-                          />
+                          {pctWidth > 0 && (
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#306BD9] to-[#60A5FA] transition-all"
+                              style={{ width: `${pctWidth}%` }}
+                            />
+                          )}
                         </div>
                       </div>
                     );
                   })}
               </div>
 
+              {(pendingCount > 0 || rejectedCount > 0) && (
+                <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11.5px]">
+                  {pendingCount > 0 && (
+                    <Link
+                      href="/nha-tuyen-dung/ung-vien?status=pending"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 font-semibold text-[#B45309] transition-colors hover:bg-[#FEF3C7]"
+                    >
+                      <span className="size-1.5 rounded-full bg-[#F59E0B]" />
+                      Chờ xử lý: {pendingCount}
+                    </Link>
+                  )}
+                  {rejectedCount > 0 && (
+                    <Link
+                      href="/nha-tuyen-dung/ung-vien?status=rejected"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-0.5 font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
+                    >
+                      <span className="size-1.5 rounded-full bg-[#EF4444]" />
+                      Đã từ chối: {rejectedCount}
+                    </Link>
+                  )}
+                </div>
+              )}
+
               {/* Phân bố AI ngay bên dưới phễu */}
-              <div className="mt-5 border-t border-[#F0F2F6] pt-4">
+              <div className="mt-4 border-t border-[#F0F2F6] pt-4">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#334155]">
                     <Sparkles className="size-3.5 text-[#306BD9]" />
@@ -315,32 +357,51 @@ export default function HrOverviewPage() {
                         }}
                       />
                     </div>
-                    <div className="mt-2.5 grid grid-cols-3 gap-2 text-[12px]">
-                      <div className="rounded-lg bg-[#F0FDF4] px-2.5 py-1.5">
-                        <p className="font-bold text-[#15803D]">
-                          {data.fit_distribution.good} {FIT_META["Good Fit"].label}
-                        </p>
-                        <p className="text-[10.5px] text-[#16A34A]">
-                          {FIT_META["Good Fit"].range}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-[#FFFBEB] px-2.5 py-1.5">
-                        <p className="font-bold text-[#B45309]">
-                          {data.fit_distribution.potential} {FIT_META["Potential Fit"].label}
-                        </p>
-                        <p className="text-[10.5px] text-[#D97706]">
-                          {FIT_META["Potential Fit"].range}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-[#FEF2F2] px-2.5 py-1.5">
-                        <p className="font-bold text-[#B91C1C]">
-                          {data.fit_distribution.no_fit} {FIT_META["No Fit"].label}
-                        </p>
-                        <p className="text-[10.5px] text-[#DC2626]">
-                          {FIT_META["No Fit"].range}
-                        </p>
-                      </div>
-                    </div>
+                    {(() => {
+                      const [pctGood, pctPotential, pctNoFit] =
+                        splitFitPercentages(
+                          data.fit_distribution.good,
+                          data.fit_distribution.potential,
+                          data.fit_distribution.no_fit
+                        );
+                      return (
+                        <div className="mt-2.5 grid grid-cols-3 gap-2 text-[12px]">
+                          <Link
+                            href="/nha-tuyen-dung/ung-vien?fit=Good+Fit"
+                            className="rounded-xl bg-[#F0FDF4] px-2.5 py-2 transition-colors hover:bg-[#DCFCE7]"
+                          >
+                            <p className="font-bold text-[#15803D]">
+                              {data.fit_distribution.good} {FIT_META["Good Fit"].label}
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#16A34A] tabular-nums">
+                              {pctGood}% tổng hồ sơ
+                            </p>
+                          </Link>
+                          <Link
+                            href="/nha-tuyen-dung/ung-vien?fit=Potential+Fit"
+                            className="rounded-xl bg-[#FFFBEB] px-2.5 py-2 transition-colors hover:bg-[#FEF3C7]"
+                          >
+                            <p className="font-bold text-[#B45309]">
+                              {data.fit_distribution.potential} {FIT_META["Potential Fit"].label}
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#D97706] tabular-nums">
+                              {pctPotential}% tổng hồ sơ
+                            </p>
+                          </Link>
+                          <Link
+                            href="/nha-tuyen-dung/ung-vien?fit=No+Fit"
+                            className="rounded-xl bg-[#FEF2F2] px-2.5 py-2 transition-colors hover:bg-[#FEE2E2]"
+                          >
+                            <p className="font-bold text-[#B91C1C]">
+                              {data.fit_distribution.no_fit} {FIT_META["No Fit"].label}
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#DC2626] tabular-nums">
+                              {pctNoFit}% tổng hồ sơ
+                            </p>
+                          </Link>
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
               </div>
@@ -349,58 +410,161 @@ export default function HrOverviewPage() {
             {/* Biểu đồ lượng hồ sơ theo ngày */}
             <Panel className="flex flex-col justify-between p-5">
               <div>
-                <div className="mb-4 flex items-center justify-between">
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h2 className="flex items-center gap-1.5 text-[15px] font-bold">
                       <TrendingUp className="size-4 text-[#306BD9]" />
-                      Xu hướng nộp hồ sơ ({days} ngày qua)
+                      Xu hướng nộp hồ sơ
+                      {analyticsQ.isFetching && (
+                        <Loader2 className="size-3.5 animate-spin text-[#306BD9]" />
+                      )}
                     </h2>
                     <p className="text-[12px] text-[#777777]">
-                      Số lượng CV ứng viên gửi vào hệ thống theo ngày
+                      {days <= 14
+                        ? "Số lượng CV gửi vào hệ thống theo ngày"
+                        : days <= 30
+                          ? "Số lượng CV gửi vào hệ thống (nhóm mỗi 2 ngày)"
+                          : "Số lượng CV gửi vào hệ thống theo tuần"}
                     </p>
+                  </div>
+
+                  <div className="inline-flex rounded-full bg-[#F1F5F9] p-0.5">
+                    {PERIOD_OPTIONS.map((opt) => (
+                      <Button
+                        key={opt.days}
+                        type="button"
+                        variant={days === opt.days ? "default" : "ghost"}
+                        size="xs"
+                        onClick={() => setDays(opt.days)}
+                        className={cn(
+                          "h-6.5 rounded-full px-2.5 text-[11px] font-bold whitespace-nowrap",
+                          days === opt.days
+                            ? "bg-[#306BD9] text-white shadow-2xs hover:bg-[#2458BD]"
+                            : "text-[#64748B] hover:bg-transparent hover:text-[#1E293B]"
+                        )}
+                      >
+                        {opt.label}
+                      </Button>
+                    ))}
                   </div>
                 </div>
 
                 {(() => {
-                  const slice = data.daily.slice(-14);
-                  const maxDay = Math.max(
-                    1,
-                    ...slice.map((d) => d.applications)
+                  // Gộp cột hợp lý theo khoảng thời gian đã chọn (7/14 ngày: theo ngày; 30 ngày: gộp 2 ngày; 90 ngày: theo tuần)
+                  const bucketSize = days <= 14 ? 1 : days <= 30 ? 2 : 7;
+                  const buckets: {
+                    key: string;
+                    label: string;
+                    title: string;
+                    applications: number;
+                  }[] = [];
+                  for (let i = 0; i < data.daily.length; i += bucketSize) {
+                    const chunk = data.daily.slice(i, i + bucketSize);
+                    const sum = chunk.reduce((s, x) => s + x.applications, 0);
+                    const first = chunk[0].date;
+                    const last = chunk[chunk.length - 1].date;
+                    const short = (iso: string) => {
+                      const [, m, d] = iso.split("-");
+                      return `${d}/${m}`;
+                    };
+                    buckets.push({
+                      key: first,
+                      label: short(first),
+                      title:
+                        first === last
+                          ? `${short(first)}: ${sum} hồ sơ`
+                          : `${short(first)} – ${short(last)}: ${sum} hồ sơ`,
+                      applications: sum,
+                    });
+                  }
+                  const totalInPeriod = buckets.reduce(
+                    (s, b) => s + b.applications,
+                    0
                   );
-                  return (
-                    <div className="mt-4 flex h-44 items-end gap-1.5 rounded-xl bg-[#F8FAFC] px-3 pt-6 pb-2">
-                      {slice.map((d) => {
-                        const hPct = Math.max(
-                          6,
-                          Math.round((d.applications / maxDay) * 100)
-                        );
-                        const shortDate = d.date.slice(5).replace("-", "/");
-                        return (
-                          <div
-                            key={d.date}
-                            className="flex flex-1 flex-col items-center gap-1"
-                            title={`${d.date}: ${d.applications} hồ sơ`}
+                  const maxBucket = Math.max(
+                    1,
+                    ...buckets.map((b) => b.applications)
+                  );
+
+                  if (totalInPeriod === 0) {
+                    return (
+                      <div className="mt-4 flex h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#DCE4F0] bg-[#F8FAFC] px-4 text-center">
+                        <TrendingUp className="size-6 text-[#94A3B8]" />
+                        <p className="text-[13px] font-bold text-[#334155]">
+                          Chưa có hồ sơ nộp mới trong {days} ngày gần đây
+                        </p>
+                        <p className="max-w-xs text-[11.5px] text-[#64748B]">
+                          {days < 90
+                            ? "Các hồ sơ hiện có được nộp trước khoảng thời gian này."
+                            : "Khi ứng viên nộp CV mới, biểu đồ xu hướng sẽ cập nhật tại đây."}
+                        </p>
+                        {days < 90 && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() => setDays(90)}
+                            className="mt-1 h-7.5 rounded-full border-[#BFDBFE] bg-white px-3 text-[11.5px] font-bold text-[#306BD9] hover:bg-[#EBF2FF]"
                           >
-                            <span className="text-[10px] font-bold text-[#306BD9] tabular-nums">
-                              {d.applications > 0 ? d.applications : ""}
-                            </span>
-                            <div className="flex h-28 w-full items-end justify-center">
-                              <div
-                                className={cn(
-                                  "w-full max-w-[22px] rounded-t-md transition-all",
-                                  d.applications > 0
-                                    ? "bg-[#306BD9]"
-                                    : "bg-[#E2E8F0]"
+                            Xem dữ liệu 90 ngày qua
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="mt-4 rounded-xl border border-[#EEF2F7] bg-[#F8FAFC] px-3 pt-4 pb-2.5">
+                      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-[#64748B]">
+                        <span>
+                          Tổng cộng:{" "}
+                          <strong className="text-[#1E3A8A]">
+                            {totalInPeriod} hồ sơ
+                          </strong>
+                        </span>
+                        <span>
+                          {bucketSize === 1
+                            ? "Theo ngày"
+                            : bucketSize === 2
+                              ? "Gộp mỗi 2 ngày"
+                              : "Theo tuần"}
+                        </span>
+                      </div>
+                      <div className="flex h-36 items-end gap-1.5">
+                        {buckets.map((b) => {
+                          const hPct =
+                            b.applications <= 0
+                              ? 0
+                              : Math.max(
+                                  10,
+                                  Math.round((b.applications / maxBucket) * 100)
+                                );
+                          return (
+                            <div
+                              key={b.key}
+                              className="flex min-w-0 flex-1 flex-col items-center gap-1"
+                              title={b.title}
+                            >
+                              <span className="h-3.5 text-[10px] font-bold text-[#306BD9] tabular-nums">
+                                {b.applications > 0 ? b.applications : ""}
+                              </span>
+                              <div className="flex h-24 w-full items-end justify-center border-b border-[#E2E8F0]">
+                                {hPct > 0 ? (
+                                  <div
+                                    className="w-full max-w-[24px] rounded-t-md bg-gradient-to-t from-[#306BD9] to-[#60A5FA] transition-all"
+                                    style={{ height: `${hPct}%` }}
+                                  />
+                                ) : (
+                                  <div className="h-[2px] w-full max-w-[16px] rounded-full bg-[#E2E8F0]" />
                                 )}
-                                style={{ height: `${hPct}%` }}
-                              />
+                              </div>
+                              <span className="truncate text-[9.5px] font-medium text-[#64748B]">
+                                {b.label}
+                              </span>
                             </div>
-                            <span className="text-[9.5px] font-medium text-[#64748B]">
-                              {shortDate}
-                            </span>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })()}
@@ -461,7 +625,7 @@ export default function HrOverviewPage() {
           </div>
 
           {/* Hàng 3: Hiệu quả theo từng tin tuyển dụng + Hoạt động gần đây */}
-          <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+          <div className="grid items-start gap-5 lg:grid-cols-[1.45fr_1fr]">
             <Panel className="overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0F2F6] px-4 py-3.5 sm:px-5 sm:py-4">
                 <div className="min-w-0">
@@ -551,12 +715,12 @@ export default function HrOverviewPage() {
                     <table className="w-full text-[12.5px]">
                       <thead className="bg-[#F8FAFC] text-left text-[11px] font-bold uppercase text-[#64748B]">
                         <tr>
-                          <th className="px-4 py-2.5">Vị trí</th>
-                          <th className="px-2.5 py-2.5 text-center">Lượt xem</th>
-                          <th className="px-2.5 py-2.5 text-center">Hồ sơ</th>
-                          <th className="px-2.5 py-2.5 text-center">Rất hợp</th>
-                          <th className="px-2.5 py-2.5 text-center">Điểm TB</th>
-                          <th className="px-4 py-2.5 text-right">Trạng thái</th>
+                          <th className="px-4 py-2.5 whitespace-nowrap">Vị trí</th>
+                          <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Lượt xem</th>
+                          <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Hồ sơ</th>
+                          <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Rất hợp</th>
+                          <th className="px-2.5 py-2.5 text-center whitespace-nowrap">Điểm TB</th>
+                          <th className="px-4 py-2.5 text-right whitespace-nowrap">Trạng thái</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#F0F2F6]">
@@ -643,10 +807,13 @@ export default function HrOverviewPage() {
                       >
                         <span
                           className={cn(
-                            "mt-1 size-2 shrink-0 rounded-full",
+                            "mt-1.5 size-2 shrink-0 rounded-full",
                             act.type === "application"
                               ? "bg-[#306BD9]"
-                              : "bg-[#16A34A]"
+                              : act.text.toLowerCase().includes("từ chối") ||
+                                  act.text.toLowerCase().includes("rút đơn")
+                                ? "bg-[#EF4444]"
+                                : "bg-[#16A34A]"
                           )}
                         />
                         <div className="min-w-0 flex-1">

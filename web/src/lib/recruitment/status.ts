@@ -123,6 +123,23 @@ export const REJECTION_REASONS = [
   "Lý do khác",
 ] as const;
 
+export const DEFAULT_REJECTION_MESSAGE_TEMPLATE =
+  "Cảm ơn {ten_ung_vien} đã dành thời gian ứng tuyển vị trí {vi_tri} tại {cong_ty}. Sau khi xem xét kỹ hồ sơ, chúng tôi rất tiếc hiện tại hồ sơ của bạn chưa thật sự phù hợp với yêu cầu của đợt tuyển dụng này. Chúng tôi xin phép lưu thông tin của bạn cho những cơ hội phù hợp hơn trong tương lai và chúc bạn sớm tìm được công việc như ý.";
+
+export function renderRejectionMessage(params: {
+  template?: string | null;
+  candidateName?: string | null;
+  jobTitle?: string | null;
+  companyName?: string | null;
+}): string {
+  const base =
+    (params.template || "").trim() || DEFAULT_REJECTION_MESSAGE_TEMPLATE;
+  return base
+    .replace(/\{ten_ung_vien\}/g, params.candidateName?.trim() || "bạn")
+    .replace(/\{vi_tri\}/g, params.jobTitle?.trim() || "vị trí tuyển dụng")
+    .replace(/\{cong_ty\}/g, params.companyName?.trim() || "công ty");
+}
+
 export const JOB_STATUS_META: Record<JobStatus, { label: string; badge: string }> = {
   active: { label: "Đang tuyển", badge: "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]" },
   draft: { label: "Bản nháp", badge: "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]" },

@@ -135,12 +135,33 @@ export function useRescoreJob() {
 }
 
 // ------------------------------------------------------------------ Hồ sơ ứng tuyển
+export type HrApplicationSortBy =
+  | "score_desc"
+  | "score_asc"
+  | "newest"
+  | "oldest"
+  | "rating_desc"
+  | "exp_desc"
+  | "skills_desc"
+  | "name_asc";
+
+export interface HrApplicationsSummary {
+  totalInScope: number;
+  unviewedCount: number;
+  pendingCount: number;
+  goodFitCount: number;
+  potentialFitCount: number;
+  noFitCount: number;
+  unsuitablePendingCount: number;
+}
+
 export interface HrApplicationsPageResult {
   applications: EnrichedApplication[];
   total: number;
   page: number;
   limit: number;
   totalPages: number;
+  summary?: HrApplicationsSummary;
 }
 
 export interface HrApplicationsFilterParams {
@@ -148,7 +169,13 @@ export interface HrApplicationsFilterParams {
   fit?: string;
   status?: string;
   q?: string;
-  sortBy?: "score_desc" | "newest" | "rating_desc";
+  minScore?: number;
+  maxScore?: number | null;
+  unviewed?: boolean;
+  days?: number;
+  fromDate?: string;
+  toDate?: string;
+  sortBy?: HrApplicationSortBy;
   page?: number;
   limit?: number;
 }
@@ -186,6 +213,12 @@ export function useHrApplicationsPage(
       if (params.fit && params.fit !== "all") qs.set("fit", params.fit);
       if (params.status && params.status !== "all") qs.set("status", params.status);
       if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+      if (params.minScore && params.minScore > 0) qs.set("minScore", String(params.minScore));
+      if (params.maxScore !== undefined && params.maxScore !== null) qs.set("maxScore", String(params.maxScore));
+      if (params.unviewed) qs.set("unviewed", "1");
+      if (params.days && params.days > 0) qs.set("days", String(params.days));
+      if (params.fromDate) qs.set("fromDate", params.fromDate);
+      if (params.toDate) qs.set("toDate", params.toDate);
       if (params.sortBy) qs.set("sortBy", params.sortBy);
       if (params.page && params.page > 0) qs.set("page", String(params.page));
       if (params.limit && params.limit > 0) qs.set("limit", String(params.limit));
@@ -249,7 +282,7 @@ export function useUpdateApplication() {
             ...(vars.rating !== undefined ? { rating: vars.rating } : {}),
             ...(vars.tags !== undefined ? { tags: vars.tags } : {}),
             ...(vars.status !== undefined
-              ? { status: vars.status === "shortlisted" ? "reviewing" : vars.status }
+              ? { status: vars.status === "shortlisted" ? "interviewing" : vars.status }
               : {}),
           };
         })
@@ -259,18 +292,115 @@ export function useUpdateApplication() {
       if (vars.status !== undefined) {
         qc.invalidateQueries({ queryKey: hrKeys.jobs });
         qc.invalidateQueries({ queryKey: hrKeys.analytics });
+        qc.invalidateQueries({ queryKey: hrKeys.interviews });
       }
     },
   });
 }
 
+export interface BulkUpdateResponse {
+  status: "ok";
+  message: string;
+  updated: number[];
+  skipped: { id: string; reason: string }[];
+  notifications_sent?: number;
+  emails_sent?: number;
+  emails_skipped_demo?: number;
+  emails_failed?: number;
+}
+
+export interface BulkRejectPreviewItem {
+  id: number;
+  candidate_name: string;
+  candidate_email: string;
+  job_id: number;
+  job_title: string;
+  status: ApplicationStatus;
+  match_score: number;
+  predicted_label: "Good Fit" | "Potential Fit" | "No Fit";
+  applied_at: string;
+  is_demo_email: boolean;
+}
+
+export interface BulkRejectPreviewResponse {
+  status: "ok";
+  dryRun: true;
+  total_matched: number;
+  protected_count: number;
+  already_rejected_count: number;
+  real_email_count: number;
+  demo_email_count: number;
+  smtp_configured: boolean;
+  items: BulkRejectPreviewItem[];
+}
+
 export function useBulkUpdate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { ids: number[]; status: ApplicationStatus; rejection_reason?: string; note?: string }) =>
-      request<{ message: string; updated: number[]; skipped: { id: string; reason: string }[] }>(
+    mutationFn: (body: {
+      ids: number[];
+      status: ApplicationStatus;
+      rejection_reason?: string;
+      note?: string;
+      custom_message?: string;
+      send_email?: boolean;
+    }) =>
+      request<BulkUpdateResponse>(
         "/api/applications/bulk",
-        jsonInit("POST", body)
+        jsonInit("POST", { mode: "ids", ...body })
+      ),
+    onSuccess: () => invalidateAll(qc),
+  });
+}
+
+export function useBulkRejectPreview(
+  params: {
+    jobId?: string;
+    fitMode: "no_fit" | "below_score";
+    maxScore: number;
+    allowedStatuses: ("pending" | "reviewing")[];
+  },
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: ["hr", "bulk-reject-preview", params],
+    enabled,
+    staleTime: 0,
+    queryFn: () =>
+      request<BulkRejectPreviewResponse>(
+        "/api/applications/bulk",
+        jsonInit("POST", {
+          mode: "unsuitable",
+          dryRun: true,
+          jobId: params.jobId || "all",
+          fitMode: params.fitMode,
+          maxScore: params.maxScore,
+          allowedStatuses: params.allowedStatuses,
+        })
+      ),
+  });
+}
+
+export function useBulkRejectUnsuitable() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      jobId?: string;
+      fitMode: "no_fit" | "below_score";
+      maxScore: number;
+      allowedStatuses: ("pending" | "reviewing")[];
+      excludeIds: number[];
+      rejection_reason: string;
+      custom_message?: string;
+      send_email?: boolean;
+    }) =>
+      request<BulkUpdateResponse>(
+        "/api/applications/bulk",
+        jsonInit("POST", {
+          mode: "unsuitable",
+          dryRun: false,
+          ...body,
+        })
       ),
     onSuccess: () => invalidateAll(qc),
   });
@@ -318,8 +448,30 @@ export function useDeleteNote() {
   });
 }
 
-export const exportApplicationsUrl = (jobId?: number | "all") =>
-  `/api/applications/export${jobId && jobId !== "all" ? `?jobId=${jobId}` : ""}`;
+export const exportApplicationsUrl = (
+  params?:
+    | number
+    | "all"
+    | Pick<
+        HrApplicationsFilterParams,
+        "jobId" | "fit" | "status" | "q" | "unviewed" | "days" | "fromDate" | "toDate" | "sortBy"
+      >
+) => {
+  if (!params || params === "all") return "/api/applications/export";
+  if (typeof params === "number") return `/api/applications/export?jobId=${params}`;
+  const qs = new URLSearchParams();
+  if (params.jobId && params.jobId !== "all") qs.set("jobId", params.jobId);
+  if (params.fit && params.fit !== "all") qs.set("fit", params.fit);
+  if (params.status && params.status !== "all") qs.set("status", params.status);
+  if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+  if (params.unviewed) qs.set("unviewed", "1");
+  if (params.days && params.days > 0) qs.set("days", String(params.days));
+  if (params.fromDate) qs.set("fromDate", params.fromDate);
+  if (params.toDate) qs.set("toDate", params.toDate);
+  if (params.sortBy) qs.set("sortBy", params.sortBy);
+  const queryStr = qs.toString();
+  return `/api/applications/export${queryStr ? `?${queryStr}` : ""}`;
+};
 
 // ------------------------------------------------------------------ Phỏng vấn
 export function useInterviews(params: { from?: string; to?: string; applicationId?: number } = {}) {
@@ -375,6 +527,7 @@ export const interviewIcsUrl = (id: number) => `/api/interviews/${id}/ics`;
 export function useHrAnalytics(days = 30) {
   return useQuery({
     queryKey: [...hrKeys.analytics, days],
+    placeholderData: keepPreviousData,
     queryFn: () => request<HrAnalytics>(`/api/hr/analytics?days=${days}`),
     staleTime: 15_000,
   });
@@ -394,12 +547,14 @@ export type CompanyInput = {
 };
 
 export function useSaveCompany(base: CompanyRecord | null) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CompanyInput) =>
       request<{ company: CompanyRecord }>(
         "/api/companies",
         jsonInit("PUT", { company_name: base?.company_name, address: base?.address, ...input })
       ),
+    onSuccess: () => invalidateAll(qc),
   });
 }
 
@@ -419,90 +574,5 @@ export function useMarkNotificationsRead() {
   return useMutation({
     mutationFn: (body: { ids?: number[]; all?: boolean }) => request("/api/notifications", jsonInit("PATCH", body)),
     onSuccess: () => qc.invalidateQueries({ queryKey: hrKeys.notifications }),
-  });
-}
-
-// ------------------------------------------------------------------ Demo Auto-nộp từ kho 200 CV
-export interface PoolAutofillStatus {
-  poolTotal: number;
-  alreadyApplied: number;
-  availableCount: number;
-  demoCount: number;
-  job: {
-    id: number;
-    title: string;
-    status: JobStatus;
-    required_skills: string[];
-  };
-}
-
-export interface PoolMatchItem {
-  applicationId: number;
-  candidateName: string;
-  fileName: string;
-  matchScore: number;
-  predictedLabel: "Good Fit" | "Potential Fit" | "No Fit";
-  matchedSkills: string[];
-  processedTimeMs: number;
-  evaluationStatus: "completed" | "pending_evaluation" | "ocr_required";
-}
-
-export interface PoolAutofillBatchResponse {
-  status: "ok";
-  added: number;
-  scored: number;
-  failed: number;
-  remaining: number;
-  poolTotal: number;
-  alreadyApplied: number;
-  demoCount: number;
-  batchSummary: {
-    goodFit: number;
-    potentialFit: number;
-    noFit: number;
-    totalScore: number;
-    totalMs: number;
-    results: PoolMatchItem[];
-  };
-}
-
-export function usePoolAutofillStatus(jobId: number | null, enabled = false) {
-  return useQuery({
-    queryKey: ["hr", "autofill-pool", jobId ?? 0],
-    enabled: !!jobId && enabled,
-    staleTime: 0,
-    queryFn: () => request<PoolAutofillStatus>(`/api/jobs/${jobId}/autofill-pool`),
-  });
-}
-
-export async function runPoolAutofillBatch(
-  jobId: number,
-  body: {
-    count: number;
-    mode: "ordered" | "random";
-    runAi: boolean;
-    notifySummary?: boolean;
-    prevAdded?: number;
-    prevGoodFit?: number;
-  }
-) {
-  return request<PoolAutofillBatchResponse>(`/api/jobs/${jobId}/autofill-pool`, jsonInit("POST", body));
-}
-
-export function useClearPoolAutofill() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (jobId: number) =>
-      request<{ status: "ok"; deleted: number; message: string }>(`/api/jobs/${jobId}/autofill-pool`, {
-        method: "DELETE",
-      }),
-    onSuccess: (_data, jobId) => {
-      patchApplicationsCaches(qc, (items) =>
-        items.filter((a) => !(a.job_id === jobId && a.source === "demo_pool_200"))
-      );
-      qc.removeQueries({ queryKey: ["hr", "application"] });
-      invalidateAll(qc);
-      qc.invalidateQueries({ queryKey: ["hr", "autofill-pool", jobId] });
-    },
   });
 }

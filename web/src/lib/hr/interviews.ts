@@ -42,6 +42,9 @@ export function parseInterviewInput(body: Record<string, unknown>, partial = fal
   if (!partial && !v.location) {
     return { ok: false, error: v.mode === "online" ? "Vui lòng nhập link phỏng vấn online." : "Vui lòng nhập địa chỉ phỏng vấn." };
   }
+  if (partial && body.location !== undefined && !v.location) {
+    return { ok: false, error: v.mode === "offline" ? "Vui lòng nhập địa chỉ phỏng vấn." : "Vui lòng nhập link hoặc địa chỉ phỏng vấn." };
+  }
   return { ok: true, value: v };
 }
 

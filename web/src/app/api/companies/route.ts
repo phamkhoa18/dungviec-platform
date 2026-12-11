@@ -10,7 +10,7 @@ import {
 import { deleteMediaByUrl, validateMediaUrl } from "@/lib/files/media-storage";
 import { publicCompany } from "@/lib/hr/hr-server";
 
-const URL_RE = /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i;
+const URL_RE = /^https?:\/\/[^\s.]+\.[^\s]{2,}$/i;
 const strList = (v: unknown, max = 12) =>
   Array.isArray(v) ? v.map((x) => String(x).trim().slice(0, 120)).filter(Boolean).slice(0, max) : undefined;
 
@@ -61,7 +61,10 @@ export async function PUT(req: Request) {
     const companySize = String(body.company_size || "").trim() || null;
 
     if (website && !URL_RE.test(website)) {
-      return NextResponse.json({ error: "Địa chỉ website không hợp lệ." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Website không hợp lệ (cần bắt đầu bằng http:// hoặc https://)." },
+        { status: 400 }
+      );
     }
     const benefits = strList(body.benefits);
     const social =
@@ -71,16 +74,15 @@ export async function PUT(req: Request) {
             linkedin: String(body.social_links.linkedin || "").trim() || null,
           }
         : undefined;
-
-    if (companyName.length < 2) {
+    if (social?.facebook && !URL_RE.test(social.facebook)) {
       return NextResponse.json(
-        { error: "Tên công ty không được để trống." },
+        { error: "Liên kết Facebook không hợp lệ (cần bắt đầu bằng http:// hoặc https://)." },
         { status: 400 }
       );
     }
-    if (address.length < 2) {
+    if (social?.linkedin && !URL_RE.test(social.linkedin)) {
       return NextResponse.json(
-        { error: "Địa chỉ công ty không được để trống." },
+        { error: "Liên kết LinkedIn không hợp lệ (cần bắt đầu bằng http:// hoặc https://)." },
         { status: 400 }
       );
     }
@@ -90,6 +92,21 @@ export async function PUT(req: Request) {
     let company = db.companies.find(
       (c) => c.hr_user_id === sessionCtx.user.id
     );
+
+    if (!company || !company.verified) {
+      if (companyName.length < 2) {
+        return NextResponse.json(
+          { error: "Tên công ty không được để trống." },
+          { status: 400 }
+        );
+      }
+      if (address.length < 2) {
+        return NextResponse.json(
+          { error: "Địa chỉ công ty không được để trống." },
+          { status: 400 }
+        );
+      }
+    }
 
     if (!company) {
       const nextId = (db.counters.companies || db.companies.length) + 1;

@@ -133,6 +133,7 @@ export async function POST(req: Request) {
     const p = parsed.patch;
     const now = new Date().toISOString();
     const nextJobId = (db.counters.jobs || db.jobs.length) + 1;
+    const createStatus = p.status === "draft" ? "draft" : "active";
     const newJob: JobRecord = {
       _id: generateObjectId(),
       id: nextJobId,
@@ -152,14 +153,14 @@ export async function POST(req: Request) {
       requirements: p.requirements || "",
       required_skills: p.required_skills || [],
       deadline: p.deadline || "",
-      status: p.status === "draft" ? "draft" : "active",
       view_count: 0,
-      published_at: p.status === "draft" ? null : now,
-      closed_at: null,
       source: "hr",
       created_at: now,
       updated_at: now,
       ...p,
+      status: createStatus,
+      published_at: createStatus === "draft" ? null : now,
+      closed_at: null,
     } as JobRecord;
     newJob.jd_hash = computeJdHash(newJob);
     db.counters.jobs = nextJobId;

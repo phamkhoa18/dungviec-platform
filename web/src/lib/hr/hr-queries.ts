@@ -4,7 +4,13 @@
  * - Dùng `Map` index để join O(1) thay vì O(N²).
  * - Đánh dấu `viewed_by_hr_at` bằng atomic `updateOne` thay cho `writeDb()`.
  */
-import { ObjectId, type Db, type Document } from "mongodb";
+import {
+  ObjectId,
+  type AnyBulkWriteOperation,
+  type Db,
+  type Document,
+} from "mongodb";
+import { POTENTIAL_THRESHOLD } from "@/lib/ai-thresholds";
 import {
   fromMongoDoc,
   getMongoDb,
@@ -21,12 +27,15 @@ import type {
   AiEvaluationRecord,
   ApplicationNoteRecord,
   ApplicationRecord,
+  ApplicationStatus,
   CandidateProfileRecord,
   CompanyRecord,
   CvProfileRecord,
+  FitLabel,
   InterviewRecord,
   JobRecord,
   NotificationRecord,
+  StatusHistoryEntry,
   UserRecord,
 } from "@/lib/db/types";
 import {
@@ -35,10 +44,19 @@ import {
   publicCompany,
 } from "@/lib/hr/hr-server";
 import {
+  canHrTransition,
   normalizeStatus,
+  renderRejectionMessage,
   STATUS_META,
   vnToday,
+  type PipelineStatus,
 } from "@/lib/recruitment/status";
+import {
+  isDemoOrSyntheticCandidateEmail,
+  isSmtpConfigured,
+  sendBulkApplicationRejectionEmails,
+  type RejectionEmailTarget,
+} from "@/lib/services/mail-service";
 import { matchesSearchQuery } from "@/lib/utils";
 
 type SystemDoc = { _id: string; values?: Record<string, unknown> };
@@ -47,6 +65,14 @@ function dayKey(iso: string): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(iso));
+}
+
+function isUnviewedByHr(
+  app: Pick<ApplicationRecord, "viewed_by_hr_at" | "status">
+): boolean {
+  if (app.viewed_by_hr_at) return false;
+  const st = normalizeStatus(app.status);
+  return st !== "rejected" && st !== "withdrawn";
 }
 
 function buildAppLookupFilter(idOrHex: string): Document | null {
@@ -94,6 +120,37 @@ export async function allocateMongoCounter(
   return nextVal;
 }
 
+export async function allocateMongoCounterBlock(
+  mdb: Db,
+  key: "notifications" | "application_notes",
+  count: number
+): Promise<number> {
+  if (count <= 0) return 0;
+  const sysColl = mdb.collection<SystemDoc>(SYSTEM_COLLECTION);
+  const latest = await mdb
+    .collection(key)
+    .find({}, { projection: { id: 1 } })
+    .sort({ id: -1 })
+    .limit(1)
+    .next();
+  const maxExisting = Number(latest?.id || 0);
+  if (maxExisting > 0) {
+    await sysColl.updateOne(
+      { _id: "counters" },
+      { $max: { [`values.${key}`]: maxExisting } },
+      { upsert: true }
+    );
+  }
+  const res = await sysColl.findOneAndUpdate(
+    { _id: "counters" },
+    { $inc: { [`values.${key}`]: count } },
+    { upsert: true, returnDocument: "after" }
+  );
+  const values = (res?.values || {}) as Record<string, unknown>;
+  const endVal = Number(values[key] || count);
+  return endVal - count + 1;
+}
+
 async function getHrCompanyAndJobs(
   mdb: Db,
   userId: number,
@@ -124,6 +181,36 @@ async function getHrCompanyAndJobs(
   };
 }
 
+export type HrApplicationSortBy =
+  | "score_desc"
+  | "score_asc"
+  | "newest"
+  | "oldest"
+  | "rating_desc"
+  | "exp_desc"
+  | "skills_desc"
+  | "name_asc";
+
+export interface HrApplicationsSummary {
+  totalInScope: number;
+  unviewedCount: number;
+  pendingCount: number;
+  goodFitCount: number;
+  potentialFitCount: number;
+  noFitCount: number;
+  unsuitablePendingCount: number;
+}
+
+const EMPTY_SUMMARY: HrApplicationsSummary = {
+  totalInScope: 0,
+  unviewedCount: 0,
+  pendingCount: 0,
+  goodFitCount: 0,
+  potentialFitCount: 0,
+  noFitCount: 0,
+  unsuitablePendingCount: 0,
+};
+
 export interface ListApplicationsParams {
   userId: number;
   role: "hr" | "candidate";
@@ -132,11 +219,18 @@ export interface ListApplicationsParams {
   fit?: string | null;
   q?: string | null;
   minScore?: number;
+  maxScore?: number | null;
+  unviewed?: boolean;
+  days?: number;
+  fromDate?: string | null;
+  toDate?: string | null;
   sortBy?: string | null;
   page?: number;
   limit?: number;
   compact?: boolean;
 }
+
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function listApplicationsFast(params: ListApplicationsParams) {
   await ensureDbReady();
@@ -151,6 +245,11 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
     fit: fitParam,
     q,
     minScore = 0,
+    maxScore = null,
+    unviewed = false,
+    days = 0,
+    fromDate = null,
+    toDate = null,
     sortBy = "score_desc",
     page = 1,
     limit = 0,
@@ -186,6 +285,7 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
         page,
         limit: limit || 0,
         totalPages: 1,
+        summary: EMPTY_SUMMARY,
       };
     }
     appFilter = { job_id: { $in: scopedJobIds } };
@@ -200,7 +300,59 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
     .find(appFilter, { projection: appProjection })
     .toArray();
 
-  let apps = appsRaw.map((a) => fromMongoDoc<ApplicationRecord>(a));
+  const allScopedApps = appsRaw.map((a) => fromMongoDoc<ApplicationRecord>(a));
+
+  if (allScopedApps.length === 0) {
+    return {
+      applications: [],
+      total: 0,
+      page,
+      limit: limit || 0,
+      totalPages: 1,
+      ...(role === "hr" ? { summary: EMPTY_SUMMARY } : {}),
+    };
+  }
+
+  // Nạp đánh giá AI 1 lần cho toàn bộ phạm vi job đang chọn để tính thống kê nhanh chính xác
+  const allScopedAppIds = allScopedApps.map((a) => a.id);
+  const evalsRaw =
+    role === "hr"
+      ? await mdb
+          .collection("ai_evaluations")
+          .find({ application_id: { $in: allScopedAppIds } })
+          .toArray()
+      : [];
+
+  const evalByAppId = new Map<number, AiEvaluationRecord>();
+  for (const r of evalsRaw) {
+    const ev = fromMongoDoc<AiEvaluationRecord>(r);
+    evalByAppId.set(ev.application_id, ev);
+  }
+
+  const summary: HrApplicationsSummary = { ...EMPTY_SUMMARY };
+  if (role === "hr") {
+    summary.totalInScope = allScopedApps.length;
+    for (const a of allScopedApps) {
+      const st = normalizeStatus(a.status);
+      if (isUnviewedByHr(a)) summary.unviewedCount += 1;
+      if (st === "pending") summary.pendingCount += 1;
+      const ev = evalByAppId.get(a.id);
+      const scored = !!ev && ev.evaluation_status !== "pending_evaluation";
+      if (scored) {
+        if (ev.predicted_label === "Good Fit") summary.goodFitCount += 1;
+        else if (ev.predicted_label === "Potential Fit")
+          summary.potentialFitCount += 1;
+        else if (ev.predicted_label === "No Fit") {
+          summary.noFitCount += 1;
+          if (st === "pending" || st === "reviewing") {
+            summary.unsuitablePendingCount += 1;
+          }
+        }
+      }
+    }
+  }
+
+  let apps = allScopedApps;
   if (statusParam && statusParam !== "all") {
     apps = apps.filter((a) => normalizeStatus(a.status) === statusParam);
   }
@@ -212,6 +364,7 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
       page,
       limit: limit || 0,
       totalPages: 1,
+      ...(role === "hr" ? { summary } : {}),
     };
   }
 
@@ -268,7 +421,7 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
   );
   const appIds = apps.map((a) => a.id);
 
-  const [usersRaw, cvsRaw, evalsRaw, interviewsRaw, notesRaw] = await Promise.all([
+  const [usersRaw, cvsRaw, interviewsRaw, notesRaw] = await Promise.all([
     mdb
       .collection("users")
       .find({ id: { $in: candidateIds } }, { projection: { password_hash: 0 } })
@@ -280,12 +433,6 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
             { id: { $in: cvIds } },
             { projection: { raw_text: 0, parsed_data: 0 } }
           )
-          .toArray()
-      : Promise.resolve([]),
-    role === "hr"
-      ? mdb
-          .collection("ai_evaluations")
-          .find({ application_id: { $in: appIds } })
           .toArray()
       : Promise.resolve([]),
     mdb
@@ -314,12 +461,6 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
   for (const r of cvsRaw) {
     const cv = fromMongoDoc<CvProfileRecord>(r);
     cvById.set(cv.id, cv);
-  }
-
-  const evalByAppId = new Map<number, AiEvaluationRecord>();
-  for (const r of evalsRaw) {
-    const ev = fromMongoDoc<AiEvaluationRecord>(r);
-    evalByAppId.set(ev.application_id, ev);
   }
 
   const interviewsByAppId = new Map<number, InterviewRecord[]>();
@@ -417,7 +558,7 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
       ),
       interviews,
       notes_count: notesCountByAppId.get(app.id) || 0,
-      is_new: !app.viewed_by_hr_at,
+      is_new: isUnviewedByHr(app),
     };
   });
 
@@ -439,8 +580,49 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
 
   if (minScore > 0 && role === "hr") {
     enriched = enriched.filter(
-      (item) => (item.ai_evaluation?.match_score ?? 0) >= minScore
+      (item) =>
+        !!item.ai_evaluation &&
+        item.ai_evaluation.evaluation_status !== "pending_evaluation" &&
+        item.ai_evaluation.match_score >= minScore
     );
+  }
+
+  if (
+    maxScore !== null &&
+    maxScore !== undefined &&
+    Number.isFinite(maxScore) &&
+    role === "hr"
+  ) {
+    enriched = enriched.filter(
+      (item) =>
+        !!item.ai_evaluation &&
+        item.ai_evaluation.evaluation_status !== "pending_evaluation" &&
+        item.ai_evaluation.match_score <= maxScore
+    );
+  }
+
+  if (unviewed && role === "hr") {
+    enriched = enriched.filter((item) => item.is_new);
+  }
+
+  if (days > 0 && role === "hr") {
+    const cutoffMs = Date.now() - days * 86_400_000;
+    enriched = enriched.filter(
+      (item) => new Date(item.applied_at).getTime() >= cutoffMs
+    );
+  }
+
+  const validFrom = fromDate && YMD_RE.test(fromDate.trim()) ? fromDate.trim() : null;
+  const validTo = toDate && YMD_RE.test(toDate.trim()) ? toDate.trim() : null;
+  if ((validFrom || validTo) && role === "hr") {
+    const startKey = validFrom && validTo && validFrom > validTo ? validTo : validFrom;
+    const endKey = validFrom && validTo && validFrom > validTo ? validFrom : validTo;
+    enriched = enriched.filter((item) => {
+      const dk = dayKey(item.applied_at);
+      if (startKey && dk < startKey) return false;
+      if (endKey && dk > endKey) return false;
+      return true;
+    });
   }
 
   const cleanQ = (q || "").trim();
@@ -450,7 +632,12 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
         cleanQ,
         item.candidate?.full_name,
         item.candidate?.email,
+        item.candidate?.phone,
         item.job?.title,
+        item.cv_profile?.file_name,
+        item.cv_profile?.cv_title,
+        item.cv_profile?.education_level,
+        item.cv_profile?.extracted_job_title,
         ...(item.cv_profile?.extracted_skills ?? []),
         ...(item.ai_evaluation?.matched_skills ?? []),
         ...(item.tags ?? [])
@@ -458,23 +645,68 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
     );
   }
 
+  const isScored = (ev: AiEvaluationRecord | null) =>
+    !!ev && ev.evaluation_status !== "pending_evaluation";
+
   // Sắp xếp toàn cục trước khi cắt trang
   enriched.sort((a, b) => {
     if (role === "candidate" || sortBy === "newest") {
-      return b.applied_at.localeCompare(a.applied_at);
+      return b.applied_at.localeCompare(a.applied_at) || b.id - a.id;
+    }
+    if (sortBy === "oldest") {
+      return a.applied_at.localeCompare(b.applied_at) || a.id - b.id;
+    }
+    if (sortBy === "score_asc") {
+      const aScored = isScored(a.ai_evaluation);
+      const bScored = isScored(b.ai_evaluation);
+      if (aScored !== bScored) return aScored ? -1 : 1;
+      const scoreA = aScored ? a.ai_evaluation!.match_score : Number.POSITIVE_INFINITY;
+      const scoreB = bScored ? b.ai_evaluation!.match_score : Number.POSITIVE_INFINITY;
+      if (scoreA !== scoreB) return scoreA - scoreB;
+      return b.applied_at.localeCompare(a.applied_at) || b.id - a.id;
     }
     if (sortBy === "rating_desc") {
       return (
         (b.rating ?? 0) - (a.rating ?? 0) ||
-        (b.ai_evaluation?.match_score ?? 0) -
-          (a.ai_evaluation?.match_score ?? 0) ||
+        (b.ai_evaluation?.match_score ?? -1) -
+          (a.ai_evaluation?.match_score ?? -1) ||
         b.id - a.id
       );
     }
-    const scoreA = a.ai_evaluation?.match_score ?? -1;
-    const scoreB = b.ai_evaluation?.match_score ?? -1;
+    if (sortBy === "exp_desc") {
+      return (
+        (b.cv_profile?.years_of_experience ?? -1) -
+          (a.cv_profile?.years_of_experience ?? -1) ||
+        (b.ai_evaluation?.match_score ?? -1) -
+          (a.ai_evaluation?.match_score ?? -1) ||
+        b.id - a.id
+      );
+    }
+    if (sortBy === "skills_desc") {
+      return (
+        (b.ai_evaluation?.matched_skills?.length ?? -1) -
+          (a.ai_evaluation?.matched_skills?.length ?? -1) ||
+        (b.ai_evaluation?.match_score ?? -1) -
+          (a.ai_evaluation?.match_score ?? -1) ||
+        b.id - a.id
+      );
+    }
+    if (sortBy === "name_asc") {
+      return (
+        (a.candidate?.full_name || "").localeCompare(
+          b.candidate?.full_name || "",
+          "vi",
+          { sensitivity: "base" }
+        ) || b.id - a.id
+      );
+    }
+    const aScored = isScored(a.ai_evaluation);
+    const bScored = isScored(b.ai_evaluation);
+    if (aScored !== bScored) return aScored ? -1 : 1;
+    const scoreA = aScored ? a.ai_evaluation!.match_score : -1;
+    const scoreB = bScored ? b.ai_evaluation!.match_score : -1;
     if (scoreB !== scoreA) return scoreB - scoreA;
-    return b.id - a.id;
+    return b.applied_at.localeCompare(a.applied_at) || b.id - a.id;
   });
 
   const total = enriched.length;
@@ -492,6 +724,7 @@ export async function listApplicationsFast(params: ListApplicationsParams) {
     page: safePage,
     limit: limit || total,
     totalPages,
+    ...(role === "hr" ? { summary } : {}),
   };
 }
 
@@ -811,8 +1044,11 @@ export async function getHrAnalyticsFast(params: {
         (x) => statusOf(x.to) === "accepted"
       );
       return h
-        ? (new Date(h.at).getTime() - new Date(a.applied_at).getTime()) /
-            86400000
+        ? Math.max(
+            0,
+            (new Date(h.at).getTime() - new Date(a.applied_at).getTime()) /
+              86400000
+          )
         : null;
     })
     .filter((x): x is number => x !== null);
@@ -831,6 +1067,59 @@ export async function getHrAnalyticsFast(params: {
   const today = vnToday();
   const in7 = dayKey(new Date(now + 7 * 86400000).toISOString());
 
+  // Gom các thao tác chuyển trạng thái hàng loạt cùng thời điểm để nhật ký không bị lặp nhiều dòng giống nhau
+  const statusBuckets = new Map<
+    string,
+    {
+      at: string;
+      to: PipelineStatus;
+      items: { appId: number; candidateName: string }[];
+    }
+  >();
+  for (const a of apps) {
+    const candidateName = userNameById.get(a.candidate_id) || "Ứng viên";
+    for (const h of a.status_history || []) {
+      if (h.from === null) continue;
+      const to = statusOf(h.to);
+      const secKey = `${(h.at || "").slice(0, 19)}|${to}`;
+      const existing = statusBuckets.get(secKey);
+      if (existing) {
+        existing.items.push({ appId: a.id, candidateName });
+        if (h.at > existing.at) existing.at = h.at;
+      } else {
+        statusBuckets.set(secKey, {
+          at: h.at,
+          to,
+          items: [{ appId: a.id, candidateName }],
+        });
+      }
+    }
+  }
+
+  const groupedStatusActivities = Array.from(statusBuckets.values()).map(
+    (bucket) => {
+      if (bucket.items.length >= 2) {
+        const label = STATUS_META[bucket.to].hrLabel;
+        return {
+          type: "status" as const,
+          at: bucket.at,
+          text:
+            bucket.to === "rejected"
+              ? `Đã từ chối hàng loạt ${bucket.items.length} hồ sơ`
+              : `Cập nhật hàng loạt ${bucket.items.length} hồ sơ → ${label}`,
+          link: `/nha-tuyen-dung/ung-vien?status=${bucket.to}`,
+        };
+      }
+      const single = bucket.items[0];
+      return {
+        type: "status" as const,
+        at: bucket.at,
+        text: `${single.candidateName}: ${STATUS_META[bucket.to].hrLabel}`,
+        link: `/nha-tuyen-dung/ung-vien?appId=${single.appId}`,
+      };
+    }
+  );
+
   const activity = [
     ...apps.map((a) => ({
       type: "application" as const,
@@ -838,16 +1127,7 @@ export async function getHrAnalyticsFast(params: {
       text: `${userNameById.get(a.candidate_id) || "Ứng viên"} ứng tuyển "${jobById.get(a.job_id)?.title || ""}"`,
       link: `/nha-tuyen-dung/ung-vien?appId=${a.id}`,
     })),
-    ...apps.flatMap((a) =>
-      (a.status_history || [])
-        .filter((h) => h.from !== null)
-        .map((h) => ({
-          type: "status" as const,
-          at: h.at,
-          text: `${userNameById.get(a.candidate_id) || "Ứng viên"}: ${STATUS_META[statusOf(h.to)].hrLabel}`,
-          link: `/nha-tuyen-dung/ung-vien?appId=${a.id}`,
-        }))
-    ),
+    ...groupedStatusActivities,
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 10);
@@ -855,10 +1135,10 @@ export async function getHrAnalyticsFast(params: {
   return {
     kpis: {
       active_jobs: jobs.filter((j) => j.status === "active").length,
-      total_jobs: jobs.length,
+      total_jobs: jobs.filter((j) => j.status !== "archived").length,
       total_applications: apps.length,
       new_applications_7d: apps.filter((a) => a.applied_at >= weekAgo).length,
-      unviewed: apps.filter((a) => !a.viewed_by_hr_at).length,
+      unviewed: apps.filter((a) => isUnviewedByHr(a)).length,
       interviewing: apps.filter((a) => statusOf(a.status) === "interviewing")
         .length,
       hired: apps.filter((a) => statusOf(a.status) === "accepted").length,
@@ -938,6 +1218,7 @@ export async function getHrAnalyticsFast(params: {
       .filter(
         (iv) =>
           iv.status === "scheduled" &&
+          iv.candidate_response !== "declined" &&
           new Date(iv.scheduled_at).getTime() >= now - 3600000
       )
       .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))
@@ -951,5 +1232,601 @@ export async function getHrAnalyticsFast(params: {
       .filter((j) => j.status === "active" && j.deadline >= today && j.deadline <= in7)
       .map((j) => ({ id: j.id, title: j.title, deadline: j.deadline })),
     recent_activity: activity,
+  };
+}
+
+export interface BulkRejectPreviewItem {
+  id: number;
+  candidate_name: string;
+  candidate_email: string;
+  job_id: number;
+  job_title: string;
+  status: PipelineStatus;
+  match_score: number;
+  predicted_label: FitLabel;
+  applied_at: string;
+  is_demo_email: boolean;
+}
+
+export interface BulkRejectPreviewResult {
+  status: "ok";
+  dryRun: true;
+  total_matched: number;
+  protected_count: number;
+  already_rejected_count: number;
+  real_email_count: number;
+  demo_email_count: number;
+  smtp_configured: boolean;
+  items: BulkRejectPreviewItem[];
+}
+
+export interface BulkUpdateResult {
+  status: "ok";
+  message: string;
+  updated: number[];
+  skipped: { id: string; reason: string }[];
+  notifications_sent: number;
+  emails_sent: number;
+  emails_skipped_demo: number;
+  emails_failed: number;
+}
+
+export interface BulkApplicationsParams {
+  hrUserId: number;
+  mode: "ids" | "unsuitable";
+  ids?: string[];
+  status: ApplicationStatus;
+  rejection_reason?: string | null;
+  note?: string | null;
+  custom_message?: string | null;
+  send_email?: boolean;
+  // Tham số riêng cho chế độ lọc CV chưa phù hợp
+  jobId?: string | null;
+  fitMode?: "no_fit" | "below_score";
+  maxScore?: number;
+  allowedStatuses?: PipelineStatus[];
+  excludeIds?: number[];
+  dryRun?: boolean;
+}
+
+const DEFAULT_REJECTABLE_STATUSES: PipelineStatus[] = ["pending", "reviewing"];
+
+/**
+ * Xử lý cập nhật trạng thái hàng loạt hoặc từ chối hàng loạt CV chưa phù hợp trực tiếp trên MongoDB
+ * (`bulkWrite` + `insertMany`) thay vì đọc/ghi toàn bộ 11 collection.
+ */
+export async function runBulkApplicationsFast(
+  params: BulkApplicationsParams
+): Promise<BulkRejectPreviewResult | BulkUpdateResult> {
+  await ensureDbReady();
+  const mdb = await getMongoDb();
+
+  const { company, jobs } = await getHrCompanyAndJobs(mdb, params.hrUserId, true);
+  const jobById = new Map<number, JobRecord>(jobs.map((j) => [j.id, j]));
+  const ownedJobIds = jobs.map((j) => j.id);
+  const companyName = company?.company_name || company?.name || "Nhà tuyển dụng";
+
+  if (params.mode === "unsuitable") {
+    let scopedJobIds = ownedJobIds;
+    if (params.jobId && params.jobId !== "all") {
+      scopedJobIds = jobs
+        .filter((j) => String(j.id) === params.jobId || j._id === params.jobId)
+        .map((j) => j.id);
+    }
+
+    if (scopedJobIds.length === 0) {
+      if (params.dryRun) {
+        return {
+          status: "ok",
+          dryRun: true,
+          total_matched: 0,
+          protected_count: 0,
+          already_rejected_count: 0,
+          real_email_count: 0,
+          demo_email_count: 0,
+          smtp_configured: isSmtpConfigured(),
+          items: [],
+        };
+      }
+      return {
+        status: "ok",
+        message: "Không có hồ sơ chưa phù hợp nào cần từ chối.",
+        updated: [],
+        skipped: [],
+        notifications_sent: 0,
+        emails_sent: 0,
+        emails_skipped_demo: 0,
+        emails_failed: 0,
+      };
+    }
+
+    const appsRaw = await mdb
+      .collection("applications")
+      .find(
+        { job_id: { $in: scopedJobIds } },
+        { projection: { cv_snapshot: 0 } }
+      )
+      .toArray();
+    const scopedApps = appsRaw.map((a) => fromMongoDoc<ApplicationRecord>(a));
+    const scopedAppIds = scopedApps.map((a) => a.id);
+
+    const evalsRaw = scopedAppIds.length
+      ? await mdb
+          .collection("ai_evaluations")
+          .find({ application_id: { $in: scopedAppIds } })
+          .toArray()
+      : [];
+    const evalByAppId = new Map<number, AiEvaluationRecord>();
+    for (const r of evalsRaw) {
+      const ev = fromMongoDoc<AiEvaluationRecord>(r);
+      evalByAppId.set(ev.application_id, ev);
+    }
+
+    const fitMode = params.fitMode === "below_score" ? "below_score" : "no_fit";
+    const threshold = Math.min(
+      100,
+      Math.max(1, Number(params.maxScore ?? POTENTIAL_THRESHOLD) || POTENTIAL_THRESHOLD)
+    );
+    const allowedSet = new Set<PipelineStatus>(
+      params.allowedStatuses && params.allowedStatuses.length > 0
+        ? params.allowedStatuses
+        : DEFAULT_REJECTABLE_STATUSES
+    );
+    const excludeSet = new Set<number>(
+      (params.excludeIds || []).map((x) => Number(x)).filter(Number.isFinite)
+    );
+
+    const matchedCandidates: {
+      app: ApplicationRecord;
+      ev: AiEvaluationRecord;
+      status: PipelineStatus;
+    }[] = [];
+    let protectedCount = 0;
+    let alreadyRejectedCount = 0;
+
+    for (const app of scopedApps) {
+      const ev = evalByAppId.get(app.id);
+      if (!ev || ev.evaluation_status === "pending_evaluation") continue;
+
+      const isUnsuitable =
+        fitMode === "no_fit"
+          ? ev.predicted_label === "No Fit"
+          : ev.match_score < threshold;
+      if (!isUnsuitable) continue;
+
+      const st = normalizeStatus(app.status);
+      if (st === "rejected" || st === "withdrawn") {
+        alreadyRejectedCount += 1;
+        continue;
+      }
+      if (!allowedSet.has(st) || !canHrTransition(st, "rejected")) {
+        protectedCount += 1;
+        continue;
+      }
+      matchedCandidates.push({ app, ev, status: st });
+    }
+
+    // Sắp xếp điểm thấp nhất trước để HR dễ rà soát
+    matchedCandidates.sort(
+      (a, b) =>
+        a.ev.match_score - b.ev.match_score ||
+        b.app.applied_at.localeCompare(a.app.applied_at)
+    );
+
+    const candIds = Array.from(
+      new Set(matchedCandidates.map((x) => x.app.candidate_id))
+    );
+    const cvIds = Array.from(
+      new Set(
+        matchedCandidates
+          .map((x) => x.app.cv_profile_id)
+          .filter((id) => typeof id === "number")
+      )
+    );
+
+    const [usersRaw, cvsRaw] = await Promise.all([
+      candIds.length
+        ? mdb
+            .collection("users")
+            .find(
+              { id: { $in: candIds } },
+              { projection: { id: 1, full_name: 1, email: 1 } }
+            )
+            .toArray()
+        : Promise.resolve([]),
+      cvIds.length
+        ? mdb
+            .collection("cv_profiles")
+            .find({ id: { $in: cvIds } }, { projection: { id: 1, file_name: 1 } })
+            .toArray()
+        : Promise.resolve([]),
+    ]);
+
+    const userById = new Map<number, { full_name: string; email: string }>();
+    for (const u of usersRaw) {
+      userById.set(Number(u.id), {
+        full_name: String(u.full_name || "Ứng viên"),
+        email: String(u.email || ""),
+      });
+    }
+    const cvNameById = new Map<number, string>();
+    for (const c of cvsRaw) {
+      cvNameById.set(Number(c.id), String(c.file_name || ""));
+    }
+
+    if (params.dryRun) {
+      let realEmailCount = 0;
+      let demoEmailCount = 0;
+      const items: BulkRejectPreviewItem[] = matchedCandidates.map(
+        ({ app, ev, status }) => {
+          const u = userById.get(app.candidate_id);
+          const job = jobById.get(app.job_id);
+          const isDemo = isDemoOrSyntheticCandidateEmail({
+            email: u?.email,
+            source: app.source,
+            cvFileName: cvNameById.get(app.cv_profile_id),
+          });
+          if (isDemo) demoEmailCount += 1;
+          else realEmailCount += 1;
+          return {
+            id: app.id,
+            candidate_name: u?.full_name || "Ứng viên",
+            candidate_email: u?.email || "",
+            job_id: app.job_id,
+            job_title: job?.title || "",
+            status,
+            match_score: Math.round(ev.match_score * 10) / 10,
+            predicted_label: ev.predicted_label,
+            applied_at: app.applied_at,
+            is_demo_email: isDemo,
+          };
+        }
+      );
+
+      return {
+        status: "ok",
+        dryRun: true,
+        total_matched: items.length,
+        protected_count: protectedCount,
+        already_rejected_count: alreadyRejectedCount,
+        real_email_count: realEmailCount,
+        demo_email_count: demoEmailCount,
+        smtp_configured: isSmtpConfigured(),
+        items,
+      };
+    }
+
+    const targets = matchedCandidates.filter((x) => !excludeSet.has(x.app.id));
+    return executeBulkStatusWrite({
+      mdb,
+      hrUserId: params.hrUserId,
+      companyName,
+      targetStatus: "rejected",
+      rejectionReason: params.rejection_reason || "Chưa đáp ứng kỹ năng chuyên môn",
+      note: params.note || "Từ chối hàng loạt hồ sơ chưa phù hợp theo điểm AI",
+      customMessage: params.custom_message,
+      sendEmail: !!params.send_email,
+      entries: targets.map((t) => ({
+        app: t.app,
+        job: jobById.get(t.app.job_id)!,
+        user: userById.get(t.app.candidate_id) || null,
+        cvFileName: cvNameById.get(t.app.cv_profile_id) || null,
+      })),
+      skipped: [],
+    });
+  }
+
+  // Chế độ mặc định: cập nhật theo danh sách ids chọn thủ công (tối đa 500 hồ sơ)
+  const rawIds = (params.ids || []).slice(0, 500);
+  const numIds: number[] = [];
+  const hexIds: ObjectId[] = [];
+  for (const raw of rawIds) {
+    const trimmed = String(raw).trim();
+    const num = Number(trimmed);
+    if (Number.isFinite(num) && num > 0 && String(num) === trimmed) {
+      numIds.push(num);
+    } else if (/^[0-9a-f]{24}$/i.test(trimmed)) {
+      hexIds.push(new ObjectId(trimmed.toLowerCase()));
+    }
+  }
+
+  const orClauses: Document[] = [];
+  if (numIds.length) orClauses.push({ id: { $in: numIds } });
+  if (hexIds.length) orClauses.push({ _id: { $in: hexIds } });
+
+  const appsRaw = orClauses.length
+    ? await mdb
+        .collection("applications")
+        .find(
+          orClauses.length === 1 ? orClauses[0] : { $or: orClauses },
+          { projection: { cv_snapshot: 0 } }
+        )
+        .toArray()
+    : [];
+
+  const appByKey = new Map<string, ApplicationRecord>();
+  for (const r of appsRaw) {
+    const app = fromMongoDoc<ApplicationRecord>(r);
+    appByKey.set(String(app.id), app);
+    appByKey.set(app._id, app);
+  }
+
+  const targetStatus = normalizeStatus(params.status);
+  const validApps: ApplicationRecord[] = [];
+  const seenAppIds = new Set<number>();
+  const skipped: { id: string; reason: string }[] = [];
+
+  for (const id of rawIds) {
+    const app = appByKey.get(String(id).trim());
+    const job = app ? jobById.get(app.job_id) : null;
+    if (!app || !job) {
+      skipped.push({ id: String(id), reason: "Không có quyền" });
+      continue;
+    }
+    if (seenAppIds.has(app.id)) continue;
+    seenAppIds.add(app.id);
+
+    const from = normalizeStatus(app.status);
+    if (from === targetStatus) continue;
+    if (!canHrTransition(from, targetStatus)) {
+      skipped.push({
+        id: String(id),
+        reason: "Không thể chuyển từ trạng thái hiện tại",
+      });
+      continue;
+    }
+    validApps.push(app);
+  }
+
+  const candIds = Array.from(new Set(validApps.map((a) => a.candidate_id)));
+  const cvIds = Array.from(
+    new Set(
+      validApps
+        .map((a) => a.cv_profile_id)
+        .filter((id) => typeof id === "number")
+    )
+  );
+  const [usersRaw, cvsRaw] = await Promise.all([
+    candIds.length
+      ? mdb
+          .collection("users")
+          .find(
+            { id: { $in: candIds } },
+            { projection: { id: 1, full_name: 1, email: 1 } }
+          )
+          .toArray()
+      : Promise.resolve([]),
+    cvIds.length
+      ? mdb
+          .collection("cv_profiles")
+          .find({ id: { $in: cvIds } }, { projection: { id: 1, file_name: 1 } })
+          .toArray()
+      : Promise.resolve([]),
+  ]);
+
+  const userById = new Map<number, { full_name: string; email: string }>();
+  for (const u of usersRaw) {
+    userById.set(Number(u.id), {
+      full_name: String(u.full_name || "Ứng viên"),
+      email: String(u.email || ""),
+    });
+  }
+  const cvNameById = new Map<number, string>();
+  for (const c of cvsRaw) {
+    cvNameById.set(Number(c.id), String(c.file_name || ""));
+  }
+
+  return executeBulkStatusWrite({
+    mdb,
+    hrUserId: params.hrUserId,
+    companyName,
+    targetStatus,
+    rejectionReason: params.rejection_reason || null,
+    note: params.note || "Cập nhật hàng loạt",
+    customMessage: params.custom_message,
+    sendEmail: !!params.send_email,
+    entries: validApps.map((app) => ({
+      app,
+      job: jobById.get(app.job_id)!,
+      user: userById.get(app.candidate_id) || null,
+      cvFileName: cvNameById.get(app.cv_profile_id) || null,
+    })),
+    skipped,
+  });
+}
+
+async function executeBulkStatusWrite(params: {
+  mdb: Db;
+  hrUserId: number;
+  companyName: string;
+  targetStatus: PipelineStatus;
+  rejectionReason: string | null;
+  note: string;
+  customMessage?: string | null;
+  sendEmail: boolean;
+  entries: {
+    app: ApplicationRecord;
+    job: JobRecord;
+    user: { full_name: string; email: string } | null;
+    cvFileName: string | null;
+  }[];
+  skipped: { id: string; reason: string }[];
+}): Promise<BulkUpdateResult> {
+  const {
+    mdb,
+    hrUserId,
+    companyName,
+    targetStatus,
+    rejectionReason,
+    note,
+    customMessage,
+    sendEmail,
+    entries,
+    skipped,
+  } = params;
+
+  if (entries.length === 0) {
+    return {
+      status: "ok",
+      message:
+        skipped.length > 0
+          ? `Không có hồ sơ hợp lệ được cập nhật (bỏ qua ${skipped.length}).`
+          : "Không có hồ sơ nào cần cập nhật.",
+      updated: [],
+      skipped,
+      notifications_sent: 0,
+      emails_sent: 0,
+      emails_skipped_demo: 0,
+      emails_failed: 0,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const effectiveReason =
+    targetStatus === "rejected" ? rejectionReason || "Lý do khác" : null;
+
+  const bulkOps: AnyBulkWriteOperation<Document>[] = [];
+  const notifDrafts: Omit<NotificationRecord, "_id" | "id">[] = [];
+  const emailTargets: RejectionEmailTarget[] = [];
+  let emailsSkippedDemo = 0;
+
+  for (const { app, job, user, cvFileName } of entries) {
+    const from = normalizeStatus(app.status);
+    const historyEntry: StatusHistoryEntry = {
+      from,
+      to: targetStatus,
+      by_user_id: hrUserId,
+      by_role: "hr",
+      at: nowIso,
+      note: note || null,
+    };
+    const nextHistory = [...(app.status_history || []), historyEntry];
+
+    const setPatch: Record<string, unknown> = {
+      status: targetStatus,
+      updated_at: nowIso,
+      status_history: nextHistory,
+    };
+    if (!app.viewed_by_hr_at) {
+      setPatch.viewed_by_hr_at = nowIso;
+    }
+    if (targetStatus === "rejected") {
+      setPatch.rejection_reason = effectiveReason;
+    } else if (from === "rejected") {
+      setPatch.rejection_reason = null;
+    }
+
+    bulkOps.push({
+      updateOne: {
+        filter: { id: app.id },
+        update: { $set: setPatch },
+      },
+    });
+
+    const notifBody =
+      targetStatus === "rejected"
+        ? renderRejectionMessage({
+            template: customMessage,
+            candidateName: user?.full_name,
+            jobTitle: job.title,
+            companyName,
+          })
+        : targetStatus === "offered"
+          ? "Chúc mừng! Nhà tuyển dụng gửi đề nghị nhận việc. Vui lòng kiểm tra và phản hồi."
+          : targetStatus === "accepted"
+            ? "Chúc mừng bạn đã trúng tuyển!"
+            : `Trạng thái hồ sơ đã chuyển sang "${STATUS_META[targetStatus].candidateLabel}".`;
+
+    notifDrafts.push({
+      user_id: app.candidate_id,
+      type: "application_status",
+      title: `Hồ sơ "${job.title}": ${STATUS_META[targetStatus].candidateLabel}`,
+      body: notifBody,
+      link: "/ung-vien/tai-khoan?tab=applications",
+      read: false,
+      created_at: nowIso,
+    });
+
+    if (targetStatus === "rejected" && sendEmail) {
+      const isDemo = isDemoOrSyntheticCandidateEmail({
+        email: user?.email,
+        source: app.source,
+        cvFileName,
+      });
+      if (isDemo || !user?.email) {
+        emailsSkippedDemo += 1;
+      } else {
+        emailTargets.push({
+          to: user.email,
+          candidateName: user.full_name || "bạn",
+          jobTitle: job.title,
+          companyName,
+          customMessage,
+        });
+      }
+    }
+  }
+
+  await mdb.collection("applications").bulkWrite(bulkOps, { ordered: false });
+
+  // Khi từ chối hàng loạt, tự động hủy mọi lịch phỏng vấn đang chờ của các hồ sơ đó
+  const updated = entries.map((e) => e.app.id);
+  if (targetStatus === "rejected" && updated.length > 0) {
+    await mdb.collection("interviews").updateMany(
+      { application_id: { $in: updated }, status: "scheduled" },
+      { $set: { status: "cancelled", updated_at: nowIso } }
+    );
+  }
+
+  const startNotifId = await allocateMongoCounterBlock(
+    mdb,
+    "notifications",
+    notifDrafts.length
+  );
+  const notifDocs = notifDrafts.map((draft, idx) =>
+    toMongoDoc({
+      _id: generateObjectId(),
+      id: startNotifId + idx,
+      ...draft,
+    })
+  );
+  if (notifDocs.length > 0) {
+    await mdb.collection("notifications").insertMany(notifDocs, { ordered: false });
+  }
+
+  let emailsSent = 0;
+  let emailsFailed = 0;
+  if (targetStatus === "rejected" && sendEmail && emailTargets.length > 0) {
+    const mailRes = await sendBulkApplicationRejectionEmails(emailTargets);
+    emailsSent = mailRes.sent;
+    emailsFailed = mailRes.failed;
+  }
+
+  const parts: string[] = [];
+  if (targetStatus === "rejected") {
+    parts.push(`Đã từ chối ${updated.length} hồ sơ`);
+    parts.push(`gửi ${notifDocs.length} thông báo hệ thống`);
+    if (sendEmail) {
+      if (emailsSent > 0) parts.push(`${emailsSent} email thật`);
+      if (emailsSkippedDemo > 0) {
+        parts.push(`bỏ qua gửi SMTP cho ${emailsSkippedDemo} hồ sơ mẫu`);
+      }
+      if (emailsFailed > 0) parts.push(`${emailsFailed} email lỗi`);
+    }
+  } else {
+    parts.push(
+      `Đã cập nhật ${updated.length} hồ sơ${skipped.length ? `, bỏ qua ${skipped.length}` : ""}`
+    );
+  }
+
+  return {
+    status: "ok",
+    message: `${parts.join(" · ")}.`,
+    updated,
+    skipped,
+    notifications_sent: notifDocs.length,
+    emails_sent: emailsSent,
+    emails_skipped_demo: emailsSkippedDemo,
+    emails_failed: emailsFailed,
   };
 }

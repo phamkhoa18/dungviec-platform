@@ -6,23 +6,22 @@ import { toast } from "sonner";
 import {
   AlertTriangle,
   Archive,
+  ArrowUpDown,
   Copy,
-  DatabaseZap,
   ExternalLink,
   Eye,
   Flame,
   Pencil,
-  PlusCircle,
   RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
   Trash2,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { PageHeader, useJobDialog } from "@/components/hr/hr-shell";
-import { PoolAutofillDialog } from "@/components/hr/pool-autofill-dialog";
 import { EmptyState, ErrorState, Panel } from "@/components/hr/ui-parts";
 import { PaginationBar } from "@/components/shared/pagination-bar";
 import { Button } from "@/components/ui/button";
@@ -34,6 +33,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useDeleteJob,
@@ -82,16 +88,18 @@ export default function HrJobsPage() {
 
   const [tab, setTab] = useState<"all" | JobStatus>("all");
   const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<
+    "newest" | "apps_desc" | "score_desc" | "deadline_asc"
+  >("newest");
   const [reopenJob, setReopenJob] = useState<HrJob | null>(null);
   const [reopenDeadline, setReopenDeadline] = useState(defaultNewDeadline());
   const [confirmDeleteJob, setConfirmDeleteJob] = useState<HrJob | null>(null);
-  const [autofillJob, setAutofillJob] = useState<HrJob | null>(null);
 
   const jobs = useMemo(() => jobsQ.data ?? [], [jobsQ.data]);
 
   const visible = useMemo(() => {
     const q = query.trim();
-    return jobs.filter((j) => {
+    const filtered = jobs.filter((j) => {
       if (tab === "all") {
         // Mặc định tab "Tất cả" ẩn tin đã lưu trữ trừ khi tìm kiếm hoặc sang tab Lưu trữ
         if (j.status === "archived" && !q) return false;
@@ -107,10 +115,28 @@ export default function HrJobsPage() {
         j.required_skills
       );
     });
-  }, [jobs, tab, query]);
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "apps_desc") {
+        return b.applications_count - a.applications_count || b.id - a.id;
+      }
+      if (sortBy === "score_desc") {
+        return (b.avg_ai_score ?? -1) - (a.avg_ai_score ?? -1) || b.id - a.id;
+      }
+      if (sortBy === "deadline_asc") {
+        const aExp = isDeadlinePassed(a.deadline) ? 1 : 0;
+        const bExp = isDeadlinePassed(b.deadline) ? 1 : 0;
+        if (aExp !== bExp) return aExp - bExp;
+        return (a.deadline || "9999-12-31").localeCompare(
+          b.deadline || "9999-12-31"
+        );
+      }
+      return b.id - a.id;
+    });
+  }, [jobs, tab, query, sortBy]);
 
   const HR_JOBS_PAGE_SIZE = 10;
-  const filterSignature = `${tab}|${query}`;
+  const filterSignature = `${tab}|${query}|${sortBy}`;
   const [pageState, setPageState] = useState({ sig: filterSignature, page: 1 });
   const totalPages = Math.max(1, Math.ceil(visible.length / HR_JOBS_PAGE_SIZE));
   const currentPage =
@@ -305,9 +331,14 @@ export default function HrJobsPage() {
             disabled={deleteJob.isPending}
             onClick={() => setConfirmDeleteJob(job)}
             title={
-              job.applications_count > 0 ? "Lưu trữ tin" : "Xóa tin"
+              job.applications_count > 0 ? "Lưu trữ tin (giữ hồ sơ)" : "Xóa tin"
             }
-            className="size-8 rounded-full border-[#FECACA] bg-white text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+            className={cn(
+              "size-8 rounded-full bg-white",
+              job.applications_count > 0
+                ? "border-[#FDE68A] text-[#B45309] hover:bg-[#FFFBEB] hover:text-[#B45309]"
+                : "border-[#FECACA] text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+            )}
           >
             {job.applications_count > 0 ? (
               <Archive className="size-3.5" />
@@ -337,16 +368,6 @@ export default function HrJobsPage() {
       <PageHeader
         title="Tin tuyển dụng"
         subtitle="Đăng, nhân bản, gia hạn và theo dõi hiệu quả từng vị trí tuyển dụng."
-        actions={
-          <Button
-            type="button"
-            onClick={() => openJobForm(null)}
-            className="h-10 gap-1.5 rounded-full bg-[#306BD9] px-5 text-[13.5px] font-bold text-white hover:bg-[#2458BD]"
-          >
-            <PlusCircle className="size-4" />
-            Đăng tin mới
-          </Button>
-        }
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -381,14 +402,49 @@ export default function HrJobsPage() {
           })}
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm theo tên vị trí, kỹ năng, tỉnh..."
-            className="h-9 rounded-full border-[#E2E8F0] bg-white pl-9 text-[13px]"
-          />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="relative flex-1 sm:w-72 sm:flex-none">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Tìm vị trí, kỹ năng, tỉnh..."
+              className="h-9 rounded-full border-[#E2E8F0] bg-white pr-8 pl-9 text-[13px]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute top-1/2 right-2.5 grid size-5 -translate-y-1/2 place-items-center rounded-full text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#334155]"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          <Select
+            value={sortBy}
+            onValueChange={(v) =>
+              setSortBy(
+                v as "newest" | "apps_desc" | "score_desc" | "deadline_asc"
+              )
+            }
+          >
+            <SelectTrigger
+              aria-label="Sắp xếp tin tuyển dụng"
+              className="h-9 w-[178px] rounded-full border-[#E2E8F0] bg-white px-3 text-[12.5px] font-semibold text-[#334155]"
+            >
+              <ArrowUpDown className="mr-1 size-3.5 text-[#64748B]" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value="newest">Mới tạo nhất</SelectItem>
+              <SelectItem value="apps_desc">Nhiều hồ sơ nhất</SelectItem>
+              <SelectItem value="score_desc">Điểm AI TB cao nhất</SelectItem>
+              <SelectItem value="deadline_asc">Sắp hết hạn nộp</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -506,18 +562,6 @@ export default function HrJobsPage() {
                           TB {job.avg_ai_score}
                         </span>
                       )}
-                      {(job.status === "active" || job.status === "draft") && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => setAutofillJob(job)}
-                          className="ml-auto h-7 gap-1 rounded-full border-[#DCE7FB] bg-white px-2.5 text-[11px] font-bold text-[#306BD9]"
-                        >
-                          <DatabaseZap className="size-3" />
-                          Nạp 200 CV
-                        </Button>
-                      )}
                     </div>
 
                     {job.stale_count > 0 && (
@@ -594,18 +638,18 @@ export default function HrJobsPage() {
                             </span>
                           </p>
                           {job.required_skills.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {job.required_skills.slice(0, 4).map((sk) => (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              {job.required_skills.slice(0, 3).map((sk) => (
                                 <span
                                   key={sk}
-                                  className="rounded-md bg-[#F1F5F9] px-1.5 py-0.2 text-[11px] font-medium text-[#475569]"
+                                  className="whitespace-nowrap rounded-md bg-[#F1F5F9] px-1.5 py-0.5 text-[11px] font-medium text-[#475569]"
                                 >
                                   {sk}
                                 </span>
                               ))}
-                              {job.required_skills.length > 4 && (
-                                <span className="text-[11px] text-[#94A3B8]">
-                                  +{job.required_skills.length - 4}
+                              {job.required_skills.length > 3 && (
+                                <span className="whitespace-nowrap rounded-md bg-[#F8FAFC] px-1.5 py-0.5 text-[11px] font-semibold text-[#64748B]">
+                                  +{job.required_skills.length - 3}
                                 </span>
                               )}
                             </div>
@@ -652,21 +696,6 @@ export default function HrJobsPage() {
                             <p className="mt-1 text-[11px] font-semibold text-[#15803D]">
                               {job.good_fit_count} Rất phù hợp
                             </p>
-                          )}
-                          {(job.status === "active" || job.status === "draft") && (
-                            <div className="mt-1.5 flex justify-center">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => setAutofillJob(job)}
-                                title="Tự động nộp thử từ kho 200 CV mẫu để chấm AI"
-                                className="h-6 gap-1 rounded-full border-[#DCE7FB] bg-[#F5F9FF] px-2.5 text-[10.5px] font-bold text-[#306BD9] hover:border-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
-                              >
-                                <DatabaseZap className="size-3" />
-                                Nạp 200 CV
-                              </Button>
-                            </div>
                           )}
                         </td>
 
@@ -850,12 +879,6 @@ export default function HrJobsPage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      <PoolAutofillDialog
-        job={autofillJob}
-        open={!!autofillJob}
-        onOpenChange={(o) => !o && setAutofillJob(null)}
-      />
     </>
   );
 }

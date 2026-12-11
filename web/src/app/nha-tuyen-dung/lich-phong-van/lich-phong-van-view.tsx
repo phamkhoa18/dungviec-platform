@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  Briefcase,
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -12,7 +14,9 @@ import {
   Search,
   Star,
   UserRound,
+  Users,
   Video,
+  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/hr/hr-shell";
 import { PaginationBar } from "@/components/shared/pagination-bar";
@@ -40,31 +44,55 @@ type FilterKey =
   | "completed"
   | "cancelled";
 
-const FILTER_TABS: { key: FilterKey; label: string }[] = [
-  { key: "all", label: "Tất cả" },
-  { key: "upcoming", label: "Sắp diễn ra" },
-  { key: "confirmed", label: "UV đã xác nhận" },
-  { key: "reschedule_requested", label: "UV xin đổi lịch" },
-  { key: "completed", label: "Đã hoàn thành" },
-  { key: "cancelled", label: "Đã hủy" },
+const FILTER_TABS: { key: FilterKey; label: string; emptyTitle: string }[] = [
+  {
+    key: "all",
+    label: "Tất cả",
+    emptyTitle: "Chưa có lịch phỏng vấn nào",
+  },
+  {
+    key: "upcoming",
+    label: "Sắp diễn ra",
+    emptyTitle: "Chưa có buổi phỏng vấn nào sắp diễn ra",
+  },
+  {
+    key: "confirmed",
+    label: "UV đã xác nhận",
+    emptyTitle: "Chưa có lịch nào ứng viên đã xác nhận",
+  },
+  {
+    key: "reschedule_requested",
+    label: "UV xin đổi lịch",
+    emptyTitle: "Không có yêu cầu đổi lịch nào từ ứng viên",
+  },
+  {
+    key: "completed",
+    label: "Đã hoàn thành",
+    emptyTitle: "Chưa có buổi phỏng vấn nào đã hoàn thành",
+  },
+  {
+    key: "cancelled",
+    label: "Đã hủy",
+    emptyTitle: "Chưa có lịch phỏng vấn nào bị hủy",
+  },
 ];
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   scheduled: {
-    label: "Chờ ứng viên xác nhận",
-    cls: "border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]",
+    label: "Chờ UV xác nhận",
+    cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
   },
   confirmed: {
-    label: "Ứng viên đã xác nhận",
-    cls: "border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D]",
+    label: "UV đã xác nhận",
+    cls: "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]",
   },
   reschedule_requested: {
-    label: "Ứng viên xin đổi lịch",
-    cls: "border-[#BAE6FD] bg-[#E0F2FE] text-[#0369A1]",
+    label: "UV xin đổi lịch",
+    cls: "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]",
   },
   declined: {
-    label: "Ứng viên từ chối",
-    cls: "border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]",
+    label: "UV từ chối",
+    cls: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
   },
   completed: {
     label: "Đã hoàn thành",
@@ -72,13 +100,44 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   },
   cancelled: {
     label: "Đã hủy",
-    cls: "border-[#E2E8F0] bg-[#F1F5F9] text-[#64748B]",
+    cls: "border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]",
   },
   no_show: {
-    label: "Ứng viên vắng mặt",
-    cls: "border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]",
+    label: "UV vắng mặt",
+    cls: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
   },
 };
+
+const FEEDBACK_RESULT_META: Record<
+  "pass" | "consider" | "fail",
+  { label: string; cls: string }
+> = {
+  pass: { label: "Đạt", cls: "bg-[#DCFCE7] text-[#15803D]" },
+  consider: { label: "Cân nhắc", cls: "bg-[#FEF3C7] text-[#B45309]" },
+  fail: { label: "Không đạt", cls: "bg-[#FEE2E2] text-[#B91C1C]" },
+};
+
+function matchesTab(iv: InterviewWithMeta, tab: FilterKey, nowIso: string) {
+  if (tab === "all") return true;
+  if (tab === "upcoming") {
+    return (
+      iv.scheduled_at >= nowIso &&
+      iv.status !== "cancelled" &&
+      iv.status !== "completed" &&
+      iv.candidate_response !== "declined"
+    );
+  }
+  if (tab === "confirmed") {
+    return iv.status === "scheduled" && iv.candidate_response === "accepted";
+  }
+  if (tab === "reschedule_requested") {
+    return (
+      iv.status === "scheduled" &&
+      iv.candidate_response === "reschedule_requested"
+    );
+  }
+  return iv.status === tab;
+}
 
 export default function HrInterviewsPage() {
   const interviewsQ = useInterviews();
@@ -93,26 +152,20 @@ export default function HrInterviewsPage() {
 
   const list = useMemo(() => interviewsQ.data ?? [], [interviewsQ.data]);
 
+  const tabCounts = useMemo(() => {
+    const nowIso = new Date().toISOString();
+    const counts = {} as Record<FilterKey, number>;
+    for (const t of FILTER_TABS) {
+      counts[t.key] = list.filter((iv) => matchesTab(iv, t.key, nowIso)).length;
+    }
+    return counts;
+  }, [list]);
+
   const filtered = useMemo(() => {
     const nowIso = new Date().toISOString();
     const q = query.trim();
     return list.filter((iv) => {
-      let matchTab = true;
-      if (tab === "upcoming") {
-        matchTab =
-          iv.scheduled_at >= nowIso &&
-          iv.status !== "cancelled" &&
-          iv.candidate_response !== "declined";
-      } else if (tab === "confirmed") {
-        matchTab = iv.status === "scheduled" && iv.candidate_response === "accepted";
-      } else if (tab === "reschedule_requested") {
-        matchTab =
-          iv.status === "scheduled" &&
-          iv.candidate_response === "reschedule_requested";
-      } else if (tab !== "all") {
-        matchTab = iv.status === tab;
-      }
-      if (!matchTab) return false;
+      if (!matchesTab(iv, tab, nowIso)) return false;
       if (!q) return true;
       return matchesSearchQuery(
         q,
@@ -140,7 +193,7 @@ export default function HrInterviewsPage() {
       arr.push(iv);
       map.set(dateKey, arr);
     }
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [filtered]);
 
   const totalPages = Math.max(1, Math.ceil(grouped.length / IV_PAGE_SIZE));
@@ -156,6 +209,10 @@ export default function HrInterviewsPage() {
       ),
     [grouped, currentPage]
   );
+
+  const activeTabMeta =
+    FILTER_TABS.find((t) => t.key === tab) ?? FILTER_TABS[0];
+  const hasSearch = query.trim() !== "";
 
   async function cancelInterview(iv: InterviewWithMeta) {
     if (!window.confirm("Bạn có chắc chắn muốn hủy buổi phỏng vấn này?"))
@@ -174,17 +231,19 @@ export default function HrInterviewsPage() {
         title="Lịch phỏng vấn & Hội đồng đánh giá"
         subtitle="Theo dõi lịch hẹn phỏng vấn ứng viên, phản hồi xác nhận và ghi phiếu điểm sau phỏng vấn."
         actions={
-          <Link
-            href="/nha-tuyen-dung/ung-vien"
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#306BD9] px-5 text-[13px] font-bold text-white hover:bg-[#2458BD]"
+          <Button
+            asChild
+            className="h-9.5 gap-1.5 rounded-full bg-[#306BD9] px-4 text-[13px] font-semibold text-white shadow-2xs hover:bg-[#2458BD]"
           >
-            <UserRound className="size-4" />
-            Chọn ứng viên hẹn PV
-          </Link>
+            <Link href="/nha-tuyen-dung/ung-vien">
+              <CalendarPlus className="size-4" />
+              Chọn ứng viên hẹn PV
+            </Link>
+          </Button>
         }
       />
 
-      <div className="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div
           className="flex flex-wrap gap-1.5"
           role="tablist"
@@ -192,6 +251,7 @@ export default function HrInterviewsPage() {
         >
           {FILTER_TABS.map((t) => {
             const active = tab === t.key;
+            const count = tabCounts[t.key] ?? 0;
             return (
               <Button
                 key={t.key}
@@ -202,13 +262,21 @@ export default function HrInterviewsPage() {
                 aria-selected={active}
                 onClick={() => setTab(t.key)}
                 className={cn(
-                  "h-8 rounded-full px-3.5 text-[12.5px] font-bold",
+                  "h-8.5 gap-1.5 rounded-full px-3.5 text-[12.5px] transition-colors",
                   active
-                    ? "border-transparent bg-[#306BD9] text-white hover:bg-[#2458BD]"
-                    : "border-black/[0.06] bg-white text-[#555555] hover:bg-[#F5F7FB] hover:text-[#222222]"
+                    ? "border-transparent bg-[#306BD9] font-semibold text-white shadow-2xs hover:bg-[#2458BD]"
+                    : "border-[#E2E8F0] bg-white font-medium text-[#475569] hover:border-[#CBD5E1] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
                 )}
               >
-                {t.label}
+                <span>{t.label}</span>
+                <span
+                  className={cn(
+                    "text-[11.5px] tabular-nums",
+                    active ? "text-white/80" : "text-[#94A3B8]"
+                  )}
+                >
+                  ({count})
+                </span>
               </Button>
             );
           })}
@@ -219,10 +287,20 @@ export default function HrInterviewsPage() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm ứng viên, tin tuyển dụng..."
+            placeholder="Tìm ứng viên, vị trí, hội đồng..."
             aria-label="Tìm lịch phỏng vấn"
-            className="h-9 rounded-full border-black/[0.08] bg-white pl-9 text-[13px]"
+            className="h-9 rounded-full border-[#E2E8F0] bg-white pr-8 pl-9 text-[13px] font-normal"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="absolute top-1/2 right-2.5 grid size-5 -translate-y-1/2 place-items-center rounded-full text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#334155]"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -243,35 +321,38 @@ export default function HrInterviewsPage() {
         <Panel>
           <EmptyState
             title={
-              list.length > 0 && (tab !== "all" || query.trim() !== "")
-                ? "Không tìm thấy lịch phỏng vấn khớp bộ lọc"
-                : "Chưa có lịch phỏng vấn nào ở mục này"
+              hasSearch
+                ? "Không tìm thấy lịch phỏng vấn khớp từ khóa"
+                : activeTabMeta.emptyTitle
             }
             hint={
-              list.length > 0 && (tab !== "all" || query.trim() !== "")
-                ? "Hãy thử bỏ từ khóa tìm kiếm hoặc chọn mục Tất cả."
-                : "Bạn có thể đặt lịch phỏng vấn trực tiếp từ trang chi tiết ứng viên."
+              hasSearch
+                ? "Thử xóa từ khóa tìm kiếm hoặc chuyển sang mục Tất cả."
+                : "Bạn có thể mở hồ sơ bất kỳ ứng viên nào để đặt lịch hẹn phỏng vấn kèm tệp lịch (.ics)."
             }
             action={
-              list.length > 0 && (tab !== "all" || query.trim() !== "") ? (
+              hasSearch ? (
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    setTab("all");
                     setQuery("");
+                    setTab("all");
                   }}
-                  className="h-10 rounded-full border-[#CBD5E1] px-6 text-[13px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
+                  className="h-9.5 rounded-full border-[#CBD5E1] px-5 text-[13px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
                 >
-                  Xóa bộ lọc
+                  Xóa từ khóa tìm kiếm
                 </Button>
               ) : (
-                <Link
-                  href="/nha-tuyen-dung/ung-vien"
-                  className="inline-flex h-10 items-center rounded-full bg-[#306BD9] px-6 text-[13px] font-bold text-white hover:bg-[#2458BD]"
+                <Button
+                  asChild
+                  className="h-9.5 gap-1.5 rounded-full bg-[#306BD9] px-5 text-[13px] font-semibold text-white hover:bg-[#2458BD]"
                 >
-                  Đến danh sách ứng viên
-                </Link>
+                  <Link href="/nha-tuyen-dung/ung-vien">
+                    <UserRound className="size-4" />
+                    Đến danh sách ứng viên
+                  </Link>
+                </Button>
               )
             }
           />
@@ -279,24 +360,25 @@ export default function HrInterviewsPage() {
       ) : (
         <div className="space-y-5">
           {pagedGrouped.map(([dateKey, items]) => {
-            const niceDate = new Date(`${dateKey}T00:00:00+07:00`).toLocaleDateString(
-              "vi-VN",
-              {
-                weekday: "long",
-                day: "2-digit",
-                month: "2-digit",
-                year: "numeric",
-              }
-            );
+            const niceDate = new Date(
+              `${dateKey}T00:00:00+07:00`
+            ).toLocaleDateString("vi-VN", {
+              weekday: "long",
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+            });
             return (
               <div key={dateKey} className="space-y-2.5">
-                <h2 className="flex items-center gap-2 text-[14px] font-bold text-[#1E3A8A]">
+                <div className="flex items-center gap-2 px-0.5">
                   <CalendarClock className="size-4 text-[#306BD9]" />
-                  <span className="capitalize">{niceDate}</span>
-                  <span className="rounded-full bg-[#EBF2FF] px-2 py-0.5 text-[11px] font-bold text-[#306BD9]">
+                  <h2 className="text-[13.5px] font-semibold text-[#1E293B] capitalize">
+                    {niceDate}
+                  </h2>
+                  <span className="rounded-full bg-[#EBF2FF] px-2 py-0.5 text-[11px] font-medium text-[#306BD9]">
                     {items.length} buổi
                   </span>
-                </h2>
+                </div>
 
                 <div className="space-y-3">
                   {items.map((iv) => {
@@ -315,34 +397,47 @@ export default function HrInterviewsPage() {
                       hour: "2-digit",
                       minute: "2-digit",
                     });
+                    const isFinished =
+                      iv.status === "completed" || iv.status === "cancelled";
+                    const fbResult = iv.feedback?.result
+                      ? FEEDBACK_RESULT_META[iv.feedback.result]
+                      : null;
 
                     return (
-                      <Panel key={iv.id} className="p-4 sm:p-5">
-                        <div className="flex flex-wrap items-start justify-between gap-4">
-                          <div className="flex items-start gap-4">
-                            <div className="flex w-20 shrink-0 flex-col items-center justify-center rounded-xl bg-[#EBF2FF] py-2.5 text-center">
-                              <span className="text-[16px] font-bold text-[#306BD9] tabular-nums">
+                      <Panel
+                        key={iv.id}
+                        className="p-4 transition-colors hover:border-[#CBD5E1] sm:p-5"
+                      >
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                          {/* Trái: Giờ + Thông tin chính */}
+                          <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:gap-4">
+                            <div className="flex w-[74px] shrink-0 flex-col items-center justify-center rounded-xl border border-[#DCE7FB] bg-[#F5F9FF] py-2.5 text-center">
+                              <span className="text-[16px] leading-tight font-semibold text-[#1D4ED8] tabular-nums">
                                 {timeStr}
                               </span>
-                              <span className="text-[11px] font-semibold text-[#64748B]">
+                              <span className="mt-0.5 text-[11px] font-normal text-[#64748B]">
                                 {iv.duration_min} phút
                               </span>
                             </div>
 
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              {/* Hàng 1: Tên + Trạng thái + Hình thức */}
                               <div className="flex flex-wrap items-center gap-2">
                                 <Link
                                   href={`/nha-tuyen-dung/ung-vien?appId=${iv.application_id}`}
-                                  className="text-[15.5px] font-bold text-[#111111] hover:text-[#306BD9]"
+                                  className="text-[15.5px] font-semibold text-[#0F172A] transition-colors hover:text-[#306BD9]"
                                 >
                                   {iv.candidate_name}
                                 </Link>
                                 <span
-                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${st.cls}`}
+                                  className={cn(
+                                    "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                                    st.cls
+                                  )}
                                 >
                                   {st.label}
                                 </span>
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-bold text-[#334155]">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-medium text-[#475569]">
                                   {iv.mode === "online" ? (
                                     <Video className="size-3 text-[#306BD9]" />
                                   ) : (
@@ -354,52 +449,75 @@ export default function HrInterviewsPage() {
                                 </span>
                               </div>
 
-                              <p className="mt-0.5 text-[13px] font-semibold text-[#475569]">
-                                Vị trí:{" "}
-                                <strong className="text-[#222222]">
-                                  {iv.job_title}
-                                </strong>
-                                {iv.interviewer
-                                  ? ` · Hội đồng: ${iv.interviewer}`
-                                  : ""}
-                              </p>
+                              {/* Hàng 2: Vị trí & Hội đồng */}
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#475569]">
+                                <span className="inline-flex min-w-0 items-center gap-1.5">
+                                  <Briefcase className="size-3.5 shrink-0 text-[#94A3B8]" />
+                                  <span className="truncate font-medium text-[#334155]">
+                                    {iv.job_title}
+                                  </span>
+                                </span>
+                                {iv.interviewer && (
+                                  <span className="inline-flex items-center gap-1 text-[12.5px] text-[#64748B]">
+                                    <Users className="size-3.5 shrink-0 text-[#94A3B8]" />
+                                    {iv.interviewer}
+                                  </span>
+                                )}
+                              </div>
 
-                              <p className="mt-1 text-[12.5px] text-[#64748B]">
-                                {iv.mode === "online"
-                                  ? "Link phòng họp: "
-                                  : "Địa điểm: "}
+                              {/* Hàng 3: Link phòng họp / Địa điểm */}
+                              <div className="flex items-center gap-1.5 text-[12.5px] text-[#64748B]">
+                                <span className="shrink-0">
+                                  {iv.mode === "online"
+                                    ? "Phòng họp:"
+                                    : "Địa điểm:"}
+                                </span>
                                 {locStr.startsWith("http") ? (
                                   <a
                                     href={locStr}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="font-semibold text-[#306BD9] underline"
+                                    title={locStr}
+                                    className="inline-flex min-w-0 items-center gap-1 truncate font-medium text-[#306BD9] hover:underline"
                                   >
-                                    {locStr}
+                                    <span className="truncate">{locStr}</span>
+                                    <ExternalLink className="size-3 shrink-0" />
                                   </a>
                                 ) : (
-                                  <strong className="text-[#334155]">
+                                  <span className="truncate font-medium text-[#334155]">
                                     {locStr || "—"}
-                                  </strong>
+                                  </span>
                                 )}
-                              </p>
+                              </div>
 
                               {iv.candidate_note && (
-                                <p className="mt-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[12px] font-medium text-[#0369A1]">
-                                  <strong>Phản hồi ứng viên:</strong>{" "}
+                                <p className="mt-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[12px] text-[#0369A1]">
+                                  <span className="font-semibold">
+                                    Phản hồi ứng viên:
+                                  </span>{" "}
                                   {iv.candidate_note}
                                 </p>
                               )}
 
                               {iv.feedback && (
-                                <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg bg-[#F0FDF4] px-3 py-1 text-[12px] font-bold text-[#15803D]">
-                                  <CheckCircle2 className="size-3.5" />
-                                  <span>
-                                    Đã chấm điểm PV: {iv.feedback.overall}/5 sao
+                                <div className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-[#DCFCE7] bg-[#F0FDF4]/80 px-2.5 py-1 text-[12px] text-[#15803D]">
+                                  <CheckCircle2 className="size-3.5 shrink-0" />
+                                  <span className="font-medium">
+                                    Điểm PV: {iv.feedback.overall}/5
                                   </span>
-                                  <Star className="size-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                                  <Star className="size-3.5 shrink-0 fill-[#F59E0B] text-[#F59E0B]" />
+                                  {fbResult && (
+                                    <span
+                                      className={cn(
+                                        "rounded-full px-2 py-0.2 text-[10.5px] font-semibold",
+                                        fbResult.cls
+                                      )}
+                                    >
+                                      {fbResult.label}
+                                    </span>
+                                  )}
                                   {iv.feedback.comment && (
-                                    <span className="font-normal text-[#334155]">
+                                    <span className="truncate text-[#475569]">
                                       — {iv.feedback.comment}
                                     </span>
                                   )}
@@ -408,54 +526,78 @@ export default function HrInterviewsPage() {
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link
-                              href={`/nha-tuyen-dung/ung-vien?appId=${iv.application_id}`}
-                              className="inline-flex h-8 items-center gap-1 rounded-full border border-[#D9D9D9] bg-white px-3 text-[12px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
-                            >
-                              Hồ sơ UV
-                              <ExternalLink className="size-3" />
-                            </Link>
-                            <a
-                              href={interviewIcsUrl(iv.id)}
-                              className="inline-flex h-8 items-center gap-1 rounded-full border border-[#BFDBFE] bg-[#F5F9FF] px-3 text-[12px] font-bold text-[#306BD9] hover:bg-[#EBF2FF]"
-                            >
-                              <Download className="size-3" />
-                              .ics
-                            </a>
-                            {iv.status !== "cancelled" && (
-                              <>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setEditingInterview(iv)}
-                                  className="h-8 rounded-full border-[#D9D9D9] bg-white px-3 text-[12px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
+                          {/* Phải: Cụm nút thao tác (tách rõ tiện ích phụ vs thao tác chính) */}
+                          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#F1F5F9] pt-3 lg:justify-end lg:border-t-0 lg:pt-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-8 rounded-full border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                              >
+                                <Link
+                                  href={`/nha-tuyen-dung/ung-vien?appId=${iv.application_id}`}
                                 >
-                                  Đổi lịch
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => setScorecardInterview(iv)}
-                                  className="h-8 rounded-full bg-[#16A34A] px-3.5 text-[12px] font-bold text-white hover:bg-[#15803D]"
+                                  Hồ sơ UV
+                                  <ExternalLink className="size-3 text-[#64748B]" />
+                                </Link>
+                              </Button>
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-8 rounded-full border-[#DCE7FB] bg-[#F8FAFF] px-3 text-[12px] font-medium text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
+                              >
+                                <a
+                                  href={interviewIcsUrl(iv.id)}
+                                  title="Tải tệp lịch (.ics) để thêm vào Google Calendar / Outlook"
                                 >
-                                  {iv.feedback
-                                    ? "Sửa phiếu điểm"
-                                    : "Ghi phiếu đánh giá"}
-                                </Button>
-                                {iv.status !== "completed" && (
+                                  <Download className="size-3" />
+                                  Lịch .ics
+                                </a>
+                              </Button>
+
+                              {!isFinished && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setEditingInterview(iv)}
+                                    className="h-8 rounded-full border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                                  >
+                                    Đổi lịch
+                                  </Button>
                                   <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
                                     onClick={() => cancelInterview(iv)}
-                                    className="h-8 rounded-full border-[#FECACA] bg-white px-3 text-[12px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                                    className="h-8 rounded-full border-[#FECACA] bg-white px-3 text-[12px] font-medium text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                                   >
                                     Hủy
                                   </Button>
+                                </>
+                              )}
+                            </div>
+
+                            {iv.status !== "cancelled" && (
+                              <Button
+                                type="button"
+                                variant={iv.feedback ? "outline" : "default"}
+                                size="sm"
+                                onClick={() => setScorecardInterview(iv)}
+                                className={cn(
+                                  "h-8 rounded-full px-3.5 text-[12px] font-semibold",
+                                  iv.feedback
+                                    ? "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D] hover:bg-[#DCFCE7] hover:text-[#15803D]"
+                                    : "bg-[#16A34A] text-white shadow-2xs hover:bg-[#15803D]"
                                 )}
-                              </>
+                              >
+                                {iv.feedback
+                                  ? "Sửa phiếu điểm"
+                                  : "Ghi phiếu đánh giá"}
+                              </Button>
                             )}
                           </div>
                         </div>

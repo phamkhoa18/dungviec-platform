@@ -16,7 +16,7 @@ export const metadata = {
 };
 
 const FEATURED_NOTES: Record<string, string> = {
-  "hr@fptsoftware.com": "Tài khoản HR chính · đăng tin, nạp 200 CV & đặt lịch PV",
+  "hr@fptsoftware.com": "Tài khoản HR chính · đăng tin, lọc/xếp hạng AI & đặt lịch PV",
   "hr@momo.vn": "Đối chiếu phân tách dữ liệu đa doanh nghiệp (QT-05)",
   "minhkhoa.ai2026@gmail.com": "Ứng viên mẫu CV tiếng Việt (Parser V2)",
   "pham.dang.khoa.cv001@ungvien.vn": "Ứng viên mẫu CV tiếng Anh (Xuyên ngữ EN–VI)",

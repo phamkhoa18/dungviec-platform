@@ -53,11 +53,33 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   const company = db.companies.find((c) => c.hr_user_id === session.user.id) || null;
   if (!ownsJob(job, session.user.id, company)) return jsonError("QT-05: Không có quyền với lịch phỏng vấn này.", 403);
 
+  const prevStatus = iv.status;
+  const hasSchedulePatch =
+    body.scheduled_at !== undefined ||
+    body.duration_min !== undefined ||
+    body.mode !== undefined ||
+    body.location !== undefined ||
+    body.interviewer !== undefined ||
+    body.message !== undefined;
+  const hasStatusChange = typeof body.status === "string" && body.status !== prevStatus;
+
+  // Chặn sửa lịch / đổi trạng thái trên buổi phỏng vấn đã kết thúc hoặc đã hủy
+  if (prevStatus === "cancelled" || prevStatus === "no_show") {
+    return jsonError("Buổi phỏng vấn đã hủy hoặc kết thúc, không thể chỉnh sửa.", 400);
+  }
+  if (prevStatus === "completed" && (hasSchedulePatch || hasStatusChange)) {
+    return jsonError("Buổi phỏng vấn đã hoàn thành, chỉ có thể cập nhật phiếu đánh giá.", 400);
+  }
+
   const parsed = parseInterviewInput(body, true);
   if (!parsed.ok) return jsonError(parsed.error, 400);
   const v = parsed.value;
   const rescheduled = !!v.scheduled_at && v.scheduled_at !== iv.scheduled_at;
-  if (rescheduled || v.duration_min) {
+  const durationChanged = v.duration_min !== undefined && v.duration_min !== iv.duration_min;
+  const modeChanged = v.mode !== undefined && v.mode !== iv.mode;
+  const locationChanged = v.location !== undefined && v.location !== iv.location;
+
+  if (rescheduled || durationChanged) {
     const conflict = findConflict(db, iv.hr_user_id, v.scheduled_at || iv.scheduled_at, v.duration_min || iv.duration_min, iv.id);
     if (conflict && !body.force) {
       return NextResponse.json(
@@ -69,6 +91,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   Object.assign(iv, v);
   if (rescheduled) iv.candidate_response = "pending";
 
+  const cancelledNow = body.status === "cancelled";
   if (typeof body.status === "string" && STATUSES.includes(body.status as InterviewStatus)) {
     iv.status = body.status as InterviewStatus;
   }
@@ -87,18 +110,16 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   }
   iv.updated_at = now;
 
-  if (rescheduled || body.status === "cancelled" || v.mode || v.location) {
+  if (rescheduled || cancelledNow || modeChanged || locationChanged) {
     pushNotification(db, {
       user_id: iv.candidate_id,
-      type: body.status === "cancelled" ? "interview_cancelled" : "interview_updated",
-      title:
-        body.status === "cancelled"
-          ? `Lịch phỏng vấn "${job?.title || ""}" đã bị huỷ`
-          : `Lịch phỏng vấn "${job?.title || ""}" được cập nhật`,
-      body:
-        body.status === "cancelled"
-          ? "Nhà tuyển dụng đã huỷ buổi phỏng vấn. Vui lòng theo dõi thông báo tiếp theo."
-          : `Thời gian: ${formatVnDateTime(iv.scheduled_at)} — ${iv.mode === "online" ? "Online" : "Trực tiếp"}: ${iv.location || ""}`,
+      type: cancelledNow ? "interview_cancelled" : "interview_updated",
+      title: cancelledNow
+        ? `Lịch phỏng vấn "${job?.title || ""}" đã bị huỷ`
+        : `Lịch phỏng vấn "${job?.title || ""}" được cập nhật`,
+      body: cancelledNow
+        ? "Nhà tuyển dụng đã huỷ buổi phỏng vấn. Vui lòng theo dõi thông báo tiếp theo."
+        : `Thời gian: ${formatVnDateTime(iv.scheduled_at)} — ${iv.mode === "online" ? "Online" : "Trực tiếp"}: ${iv.location || ""}`,
       link: "/ung-vien/tai-khoan?tab=applications",
     });
   }

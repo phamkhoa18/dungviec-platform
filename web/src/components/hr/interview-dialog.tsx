@@ -145,16 +145,19 @@ export function InterviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="rounded-2xl sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-[18px] font-bold">
+          <DialogTitle className="flex items-center gap-2 text-[17px] font-semibold text-[#0F172A]">
             <CalendarClock className="size-5 text-[#306BD9]" />
             {existingInterview
               ? "Đổi lịch phỏng vấn"
               : "Đặt lịch phỏng vấn ứng viên"}
           </DialogTitle>
-          <DialogDescription className="text-[13px]">
+          <DialogDescription className="text-[13px] text-[#64748B]">
             {candidateName ? (
               <>
-                Ứng viên: <strong>{candidateName}</strong>
+                Ứng viên:{" "}
+                <span className="font-semibold text-[#334155]">
+                  {candidateName}
+                </span>
                 {jobTitle ? ` · Vị trí: ${jobTitle}` : ""}
               </>
             ) : (
@@ -189,7 +192,7 @@ export function InterviewDialog({
 
           <div className="grid gap-3.5 sm:grid-cols-[1fr_130px]">
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-bold">
+              <Label className="text-[12.5px] font-medium text-[#334155]">
                 Ngày &amp; giờ phỏng vấn *
               </Label>
               <Input
@@ -204,7 +207,9 @@ export function InterviewDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-[12.5px] font-bold">Thời lượng (phút)</Label>
+              <Label className="text-[12.5px] font-medium text-[#334155]">
+                Thời lượng (phút)
+              </Label>
               <Input
                 type="number"
                 min={15}
@@ -218,7 +223,9 @@ export function InterviewDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[12.5px] font-bold">Hình thức phỏng vấn</Label>
+            <Label className="text-[12.5px] font-medium text-[#334155]">
+              Hình thức phỏng vấn
+            </Label>
             <div className="grid grid-cols-2 gap-2.5">
               <Button
                 type="button"
@@ -230,10 +237,10 @@ export function InterviewDialog({
                   }
                 }}
                 className={cn(
-                  "h-10 rounded-xl text-[13px] font-bold",
+                  "h-10 rounded-xl text-[13px]",
                   mode === "online"
-                    ? "border-[#306BD9] bg-[#EBF2FF] text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
-                    : "border-[#E2E8F0] bg-white text-[#555555]"
+                    ? "border-[#306BD9] bg-[#EBF2FF] font-semibold text-[#1D4ED8] hover:bg-[#EBF2FF] hover:text-[#1D4ED8]"
+                    : "border-[#E2E8F0] bg-white font-medium text-[#525E71]"
                 )}
               >
                 <Video className="size-4" />
@@ -249,10 +256,10 @@ export function InterviewDialog({
                   }
                 }}
                 className={cn(
-                  "h-10 rounded-xl text-[13px] font-bold",
+                  "h-10 rounded-xl text-[13px]",
                   mode === "offline"
-                    ? "border-[#306BD9] bg-[#EBF2FF] text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
-                    : "border-[#E2E8F0] bg-white text-[#555555]"
+                    ? "border-[#306BD9] bg-[#EBF2FF] font-semibold text-[#1D4ED8] hover:bg-[#EBF2FF] hover:text-[#1D4ED8]"
+                    : "border-[#E2E8F0] bg-white font-medium text-[#525E71]"
                 )}
               >
                 <MapPin className="size-4" />
@@ -262,7 +269,7 @@ export function InterviewDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[12.5px] font-bold">
+            <Label className="text-[12.5px] font-medium text-[#334155]">
               {mode === "online"
                 ? "Đường dẫn phòng họp (Google Meet / Zoom / Teams) *"
                 : "Địa điểm phỏng vấn trực tiếp *"}
@@ -280,7 +287,7 @@ export function InterviewDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[12.5px] font-bold">
+            <Label className="text-[12.5px] font-medium text-[#334155]">
               Người phỏng vấn / Hội đồng
             </Label>
             <Input
@@ -292,7 +299,7 @@ export function InterviewDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[12.5px] font-bold">
+            <Label className="text-[12.5px] font-medium text-[#334155]">
               Lời nhắn gửi tới ứng viên
             </Label>
             <Textarea
@@ -309,7 +316,7 @@ export function InterviewDialog({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="h-10 rounded-full border-[#D9D9D9] px-5 text-[13px] font-bold text-[#444444]"
+              className="h-9.5 rounded-full border-[#D9D9D9] px-5 text-[13px] font-medium text-[#475569]"
             >
               Hủy
             </Button>
@@ -317,7 +324,7 @@ export function InterviewDialog({
               type="button"
               disabled={busy}
               onClick={() => void submit(false)}
-              className="h-10 rounded-full bg-[#306BD9] px-6 text-[13px] font-bold text-white hover:bg-[#2458BD]"
+              className="h-9.5 rounded-full bg-[#306BD9] px-5 text-[13px] font-semibold text-white hover:bg-[#2458BD]"
             >
               {busy && <Loader2 className="size-4 animate-spin" />}
               {existingInterview ? "Cập nhật lịch" : "Gửi lời mời phỏng vấn"}
@@ -340,7 +347,7 @@ function ScoreRow({
 }) {
   return (
     <div className="flex items-center justify-between rounded-xl bg-[#F8FAFC] px-3.5 py-2.5">
-      <span className="text-[13px] font-semibold text-[#334155]">{label}</span>
+      <span className="text-[13px] font-medium text-[#334155]">{label}</span>
       <div className="flex items-center gap-1">
         {[1, 2, 3, 4, 5].map((n) => (
           <Button
@@ -362,7 +369,7 @@ function ScoreRow({
             />
           </Button>
         ))}
-        <span className="ml-1.5 w-6 text-right text-[12.5px] font-bold text-[#1E3A8A]">
+        <span className="ml-1.5 w-6 text-right text-[12.5px] font-semibold text-[#1E3A8A] tabular-nums">
           {val}/5
         </span>
       </div>
@@ -425,11 +432,11 @@ export function InterviewFeedbackDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="rounded-2xl sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-[17px] font-bold">
+          <DialogTitle className="flex items-center gap-2 text-[17px] font-semibold text-[#0F172A]">
             <CheckCircle2 className="size-5 text-[#16A34A]" />
-            Phiếu đánh giá phỏng vấn (Scorecard)
+            Phiếu đánh giá phỏng vấn
           </DialogTitle>
-          <DialogDescription className="text-[12.5px]">
+          <DialogDescription className="text-[12.5px] text-[#64748B]">
             {candidateName ? `Ứng viên: ${candidateName} · ` : ""}Chỉ lưu nội bộ
             cho Nhà tuyển dụng, không hiển thị phía ứng viên.
           </DialogDescription>
@@ -458,24 +465,26 @@ export function InterviewFeedbackDialog({
           />
 
           <div className="space-y-1.5 pt-1">
-            <Label className="text-[12.5px] font-bold">Kết luận vòng PV</Label>
+            <Label className="text-[12.5px] font-medium text-[#334155]">
+              Kết luận vòng PV
+            </Label>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
                   {
                     id: "pass",
-                    label: "Đạt (Pass)",
-                    cls: "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D] hover:bg-[#F0FDF4] hover:text-[#15803D]",
+                    label: "Đạt",
+                    cls: "border-[#16A34A] bg-[#F0FDF4] text-[#15803D] ring-2 ring-[#16A34A]/20 hover:bg-[#F0FDF4] hover:text-[#15803D]",
                   },
                   {
                     id: "consider",
                     label: "Cân nhắc",
-                    cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-[#FFFBEB] hover:text-[#B45309]",
+                    cls: "border-[#D97706] bg-[#FFFBEB] text-[#B45309] ring-2 ring-[#D97706]/20 hover:bg-[#FFFBEB] hover:text-[#B45309]",
                   },
                   {
                     id: "fail",
                     label: "Không đạt",
-                    cls: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEF2F2] hover:text-[#B91C1C]",
+                    cls: "border-[#DC2626] bg-[#FEF2F2] text-[#B91C1C] ring-2 ring-[#DC2626]/20 hover:bg-[#FEF2F2] hover:text-[#B91C1C]",
                   },
                 ] as const
               ).map((opt) => (
@@ -485,10 +494,10 @@ export function InterviewFeedbackDialog({
                   variant="outline"
                   onClick={() => setResult(opt.id)}
                   className={cn(
-                    "h-9 rounded-xl text-[12.5px] font-bold",
+                    "h-9 rounded-xl text-[12.5px]",
                     result === opt.id
-                      ? `${opt.cls} ring-2 ring-[#306BD9]`
-                      : "border-[#E2E8F0] bg-white text-[#64748B]"
+                      ? `${opt.cls} font-semibold`
+                      : "border-[#E2E8F0] bg-white font-medium text-[#64748B]"
                   )}
                 >
                   {opt.label}
@@ -498,7 +507,7 @@ export function InterviewFeedbackDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[12.5px] font-bold">
+            <Label className="text-[12.5px] font-medium text-[#334155]">
               Nhận xét chi tiết của hội đồng
             </Label>
             <Textarea
@@ -515,7 +524,7 @@ export function InterviewFeedbackDialog({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="h-9 rounded-full border-[#D9D9D9] px-4 text-[12.5px] font-bold text-[#444444]"
+              className="h-9 rounded-full border-[#D9D9D9] px-4 text-[12.5px] font-medium text-[#475569]"
             >
               Đóng
             </Button>
@@ -523,7 +532,7 @@ export function InterviewFeedbackDialog({
               type="button"
               disabled={updateMut.isPending}
               onClick={saveScorecard}
-              className="h-9 rounded-full bg-[#306BD9] px-5 text-[12.5px] font-bold text-white hover:bg-[#2458BD]"
+              className="h-9 rounded-full bg-[#306BD9] px-5 text-[12.5px] font-semibold text-white hover:bg-[#2458BD]"
             >
               {updateMut.isPending && (
                 <Loader2 className="size-3.5 animate-spin" />

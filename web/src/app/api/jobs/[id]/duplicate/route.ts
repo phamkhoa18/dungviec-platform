@@ -7,6 +7,12 @@ import {
   type JobRecord,
 } from "@/lib/db/store";
 import { jobStats, jsonError, ownsJob, publicCompany, requireHr } from "@/lib/hr/hr-server";
+import { vnToday } from "@/lib/recruitment/status";
+
+function plusDaysVn(days: number): string {
+  const dt = new Date(Date.now() + days * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(dt);
+}
 
 /** POST /api/jobs/[id]/duplicate — Nhân bản tin thành bản nháp mới. */
 export async function POST(_req: Request, context: { params: Promise<{ id: string }> }) {
@@ -21,12 +27,15 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
   const now = new Date().toISOString();
   const nextId = (db.counters.jobs || db.jobs.length) + 1;
   const title = `${src.title} (Bản sao)`;
+  // Nếu hạn nộp tin gốc đã hết hạn, tự động gia hạn thêm 30 ngày cho bản nháp nhân bản
+  const freshDeadline = !src.deadline || src.deadline < vnToday() ? plusDaysVn(30) : src.deadline;
   const copy: JobRecord = {
     ...src,
     _id: generateObjectId(),
     id: nextId,
     slug: `${slugifyVietnamese(title)}-${nextId}`,
     title,
+    deadline: freshDeadline,
     status: "draft",
     view_count: 0,
     published_at: null,

@@ -43,7 +43,7 @@ const SIZES = [
 ];
 
 const BENEFIT_SUGGESTIONS = [
-  "Lương tháng 13 + thưởng hiệu suất",
+  "Lương tháng 13 & thưởng hiệu suất",
   "Bảo hiểm sức khỏe toàn diện",
   "Xét tăng lương 2 lần/năm",
   "Làm việc Hybrid linh hoạt",
@@ -52,9 +52,19 @@ const BENEFIT_SUGGESTIONS = [
   "Đào tạo & Tài trợ chứng chỉ quốc tế",
 ];
 
+const HTTP_URL_RE = /^https?:\/\/[^\s.]+\.[^\s]{2,}$/i;
+
+function normalizeBenefitKey(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[+&,/.-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const fieldCls =
-  "h-10 rounded-[10px] border-[#D9D9D9] bg-white px-3.5 text-[13.5px] shadow-none placeholder:text-[#9AA0A6] focus-visible:border-[#306BD9] focus-visible:ring-4 focus-visible:ring-[#306BD9]/12";
-const labelCls = "text-[12.5px] font-bold text-[#222222]";
+  "h-10 rounded-[10px] border-[#D9D9D9] bg-white px-3.5 text-[13.5px] font-normal shadow-none placeholder:text-[#9AA0A6] focus-visible:border-[#306BD9] focus-visible:ring-4 focus-visible:ring-[#306BD9]/12";
+const labelCls = "text-[12.5px] font-medium text-[#334155]";
 
 function ReadonlyRow({
   icon: Icon,
@@ -71,8 +81,8 @@ function ReadonlyRow({
         <Icon className="size-[18px]" />
       </span>
       <div className="min-w-0">
-        <p className="text-[11.5px] font-semibold text-[#777777]">{label}</p>
-        <p className="text-[13.5px] leading-5 font-bold break-words text-[#111111]">
+        <p className="text-[11.5px] font-medium text-[#64748B]">{label}</p>
+        <p className="text-[13.5px] leading-5 font-semibold break-words text-[#111827]">
           {value}
         </p>
       </div>
@@ -83,6 +93,8 @@ function ReadonlyRow({
 function CompanyForm({ company }: { company: CompanyRecord }) {
   const { user, refreshAuth } = useAuth();
   const save = useSaveCompany(company);
+  const [companyName, setCompanyName] = useState(company.company_name ?? "");
+  const [address, setAddress] = useState(company.address ?? "");
   const [website, setWebsite] = useState(company.website ?? "");
   const [industry, setIndustry] = useState(company.industry ?? "");
   const [size, setSize] = useState(company.company_size ?? "");
@@ -97,12 +109,13 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
   const [linkedin, setLinkedin] = useState(
     company.social_links?.linkedin ?? ""
   );
-  const [websiteError, setWebsiteError] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   function addBenefit(raw: string) {
     const t = raw.trim();
     if (!t) return;
-    if (!benefits.some((b) => b.toLowerCase() === t.toLowerCase())) {
+    const key = normalizeBenefitKey(t);
+    if (!benefits.some((b) => normalizeBenefitKey(b) === key)) {
       setBenefits([...benefits, t]);
     }
     setBenefitDraft("");
@@ -110,14 +123,37 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const nextErrors: Record<string, string> = {};
     const w = website.trim();
-    if (w && !/^https?:\/\/[^\s.]+\.[^\s]{2,}$/i.test(w)) {
-      setWebsiteError("Website cần bắt đầu bằng http:// hoặc https://");
-      return;
+    const fb = facebook.trim();
+    const li = linkedin.trim();
+
+    if (!company.verified) {
+      if (companyName.trim().length < 2) {
+        nextErrors.companyName = "Tên doanh nghiệp cần tối thiểu 2 ký tự.";
+      }
+      if (address.trim().length < 2) {
+        nextErrors.address = "Địa chỉ đăng ký không được để trống.";
+      }
     }
-    setWebsiteError("");
+    if (w && !HTTP_URL_RE.test(w)) {
+      nextErrors.website = "Website cần bắt đầu bằng http:// hoặc https://";
+    }
+    if (li && !HTTP_URL_RE.test(li)) {
+      nextErrors.linkedin = "Liên kết LinkedIn cần bắt đầu bằng http:// hoặc https://";
+    }
+    if (fb && !HTTP_URL_RE.test(fb)) {
+      nextErrors.facebook = "Liên kết Facebook cần bắt đầu bằng http:// hoặc https://";
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
     try {
       await save.mutateAsync({
+        ...(!company.verified
+          ? { company_name: companyName.trim(), address: address.trim() }
+          : {}),
         website: w,
         industry: industry.trim(),
         company_size: size,
@@ -126,8 +162,8 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
         cover_url: coverUrl.trim() || null,
         benefits,
         social_links: {
-          facebook: facebook.trim() || undefined,
-          linkedin: linkedin.trim() || undefined,
+          facebook: fb || undefined,
+          linkedin: li || undefined,
         },
       });
       await refreshAuth();
@@ -139,14 +175,20 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
     }
   }
 
+  const displayCompanyName = company.verified
+    ? company.company_name
+    : companyName.trim() || company.company_name;
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_1.45fr]">
-      <div className="space-y-4">
+    <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.45fr]">
+      <div className="space-y-4 lg:sticky lg:top-20">
         <Panel className="h-fit p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-bold">Thông tin pháp lý</h2>
+            <h2 className="text-[15px] font-semibold text-[#111827]">
+              Thông tin pháp lý
+            </h2>
             {company.verified && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#F0FDF4] px-2.5 py-1 text-[12px] font-bold text-[#15803D] ring-1 ring-[#BBF7D0]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F0FDF4] px-2.5 py-1 text-[11.5px] font-medium text-[#15803D] ring-1 ring-[#BBF7D0]">
                 <BadgeCheck className="size-3.5" />
                 Đã xác thực MST
               </span>
@@ -156,7 +198,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
             <ReadonlyRow
               icon={Building2}
               label="Tên doanh nghiệp"
-              value={company.company_name}
+              value={displayCompanyName}
             />
             {company.tax_code && (
               <ReadonlyRow
@@ -168,13 +210,13 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
             <ReadonlyRow
               icon={MapPin}
               label="Địa chỉ đăng ký"
-              value={company.address}
+              value={company.verified ? company.address : address || company.address}
             />
           </div>
-          <p className="mt-3 text-[12px] leading-[18px] text-[#777777]">
+          <p className="mt-3 text-[12px] leading-[18px] text-[#64748B]">
             {company.verified
               ? "Thông tin pháp lý được đối chiếu từ dữ liệu Tổng cục Thuế khi đăng ký nên không chỉnh sửa trực tiếp tại đây."
-              : "Thông tin này chưa được xác thực bằng mã số thuế."}
+              : "Tài khoản doanh nghiệp chưa xác thực bằng mã số thuế — bạn có thể cập nhật tên và địa chỉ trong biểu mẫu bên cạnh."}
           </p>
 
           {company.slug && (
@@ -182,7 +224,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
               <Link
                 href={`/cong-ty/${company.slug}`}
                 target="_blank"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#306BD9] bg-[#F5F9FF] py-2.5 text-[13px] font-bold text-[#306BD9] transition-colors hover:bg-[#EBF2FF]"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#F5F9FF] py-2.5 text-[13px] font-medium text-[#306BD9] transition-colors hover:bg-[#EBF2FF]"
               >
                 <ExternalLink className="size-4" />
                 Xem trang công ty công khai
@@ -194,9 +236,12 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
         {/* Ảnh đại diện tài khoản HR */}
         <Panel className="p-5">
           <div className="mb-3">
-            <h2 className="text-[15px] font-bold">Ảnh đại diện tài khoản HR</h2>
-            <p className="mt-0.5 text-[12px] text-[#666666]">
-              Hiển thị trên thanh công cụ quản lý của {user?.full_name || "bạn"}.
+            <h2 className="text-[15px] font-semibold text-[#111827]">
+              Ảnh đại diện tài khoản HR
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[#64748B]">
+              Hiển thị trong trình đơn tài khoản và ghi chú nội bộ của{" "}
+              {user?.full_name || "bạn"}.
             </p>
           </div>
           <ImageUploadField
@@ -211,7 +256,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
       </div>
 
       <Panel className="p-5">
-        <h2 className="mb-4 text-[15px] font-bold">
+        <h2 className="mb-4 text-[15px] font-semibold text-[#111827]">
           Hồ sơ thương hiệu tuyển dụng
         </h2>
 
@@ -233,22 +278,69 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
           <div className="flex flex-wrap items-start gap-3 px-4 pb-3.5">
             <CompanyLogoFrame
               src={logoUrl || null}
-              name={company.company_name}
+              name={displayCompanyName}
               className="relative z-10 -mt-8 size-14 rounded-xl border-2 border-white bg-white shadow-sm"
               fallbackClassName="text-[20px]"
             />
             <div className="min-w-0 flex-1 pt-1.5">
-              <p className="truncate text-[14px] font-bold text-[#111111]">
-                {company.company_name}
+              <p className="truncate text-[14px] font-semibold text-[#111827]">
+                {displayCompanyName}
               </p>
               <p className="truncate text-[11.5px] text-[#64748B]">
-                {[industry || "Chưa cập nhật lĩnh vực", size].filter(Boolean).join(" · ")}
+                {[industry || "Chưa cập nhật lĩnh vực", size]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
             </div>
           </div>
         </div>
 
         <form onSubmit={onSubmit} noValidate className="space-y-4">
+          {!company.verified && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="co-name" className={labelCls}>
+                  Tên doanh nghiệp *
+                </Label>
+                <Input
+                  id="co-name"
+                  value={companyName}
+                  onChange={(e) => {
+                    setCompanyName(e.target.value);
+                    setErrors((prev) => ({ ...prev, companyName: "" }));
+                  }}
+                  aria-invalid={!!errors.companyName}
+                  className={fieldCls}
+                />
+                {errors.companyName && (
+                  <p role="alert" className="text-[12px] text-[#DC2626]">
+                    {errors.companyName}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="co-address" className={labelCls}>
+                  Địa chỉ đăng ký *
+                </Label>
+                <Input
+                  id="co-address"
+                  value={address}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    setErrors((prev) => ({ ...prev, address: "" }));
+                  }}
+                  aria-invalid={!!errors.address}
+                  className={fieldCls}
+                />
+                {errors.address && (
+                  <p role="alert" className="text-[12px] text-[#DC2626]">
+                    {errors.address}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="co-website" className={labelCls}>
@@ -259,18 +351,15 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
                 value={website}
                 onChange={(e) => {
                   setWebsite(e.target.value);
-                  setWebsiteError("");
+                  setErrors((prev) => ({ ...prev, website: "" }));
                 }}
                 placeholder="https://tencongty.vn"
-                aria-invalid={!!websiteError}
+                aria-invalid={!!errors.website}
                 className={fieldCls}
               />
-              {websiteError && (
-                <p
-                  role="alert"
-                  className="text-[12px] font-medium text-[#DC2626]"
-                >
-                  {websiteError}
+              {errors.website && (
+                <p role="alert" className="text-[12px] text-[#DC2626]">
+                  {errors.website}
                 </p>
               )}
             </div>
@@ -282,11 +371,13 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
                   <SelectValue placeholder="Chọn quy mô" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(size && !SIZES.includes(size) ? [size, ...SIZES] : SIZES).map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
-                    </SelectItem>
-                  ))}
+                  {(size && !SIZES.includes(size) ? [size, ...SIZES] : SIZES).map(
+                    (s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    )
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -309,7 +400,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
             <ImageUploadField
               kind="company_logo"
               value={logoUrl || null}
-              displayName={company.company_name}
+              displayName={displayCompanyName}
               onUploaded={async (url) => {
                 setLogoUrl(url ?? "");
                 await refreshAuth();
@@ -319,7 +410,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
             <ImageUploadField
               kind="company_cover"
               value={coverUrl || null}
-              displayName={company.company_name}
+              displayName={displayCompanyName}
               onUploaded={async (url) => {
                 setCoverUrl(url ?? "");
                 await refreshAuth();
@@ -354,7 +445,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
                 {benefits.map((b) => (
                   <span
                     key={b}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#EBF2FF] py-1 pr-1.5 pl-2.5 text-[12px] font-semibold text-[#1D4ED8]"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#EBF2FF] py-1 pr-1.5 pl-2.5 text-[12px] font-medium text-[#1D4ED8]"
                   >
                     {b}
                     <Button
@@ -390,7 +481,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
                 type="button"
                 variant="outline"
                 onClick={() => addBenefit(benefitDraft)}
-                className="h-10 shrink-0 rounded-[10px] border-[#306BD9] bg-white px-3.5 text-[12.5px] font-bold text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
+                className="h-10 shrink-0 rounded-[10px] border-[#BFDBFE] bg-white px-3.5 text-[12.5px] font-medium text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
               >
                 Thêm
               </Button>
@@ -398,7 +489,9 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
             <div className="flex flex-wrap gap-1.5 pt-1">
               {BENEFIT_SUGGESTIONS.filter(
                 (s) =>
-                  !benefits.some((b) => b.toLowerCase() === s.toLowerCase())
+                  !benefits.some(
+                    (b) => normalizeBenefitKey(b) === normalizeBenefitKey(s)
+                  )
               ).map((s) => (
                 <Button
                   key={s}
@@ -406,7 +499,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
                   variant="outline"
                   size="xs"
                   onClick={() => addBenefit(s)}
-                  className="h-6.5 rounded-full border-[#E2E8F0] bg-white px-2 text-[11px] font-medium text-[#475569] hover:border-[#306BD9] hover:bg-white hover:text-[#306BD9]"
+                  className="h-6.5 rounded-full border-[#E2E8F0] bg-white px-2 text-[11px] font-normal text-[#475569] hover:border-[#306BD9] hover:bg-white hover:text-[#306BD9]"
                 >
                   <Plus className="size-2.5" />
                   {s}
@@ -417,33 +510,53 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label className={labelCls}>
+              <Label htmlFor="co-linkedin" className={labelCls}>
                 <span className="inline-flex items-center gap-1">
                   <Globe className="size-3.5 text-[#306BD9]" />
                   Trang LinkedIn
                 </span>
               </Label>
               <Input
+                id="co-linkedin"
                 value={linkedin}
-                onChange={(e) => setLinkedin(e.target.value)}
+                onChange={(e) => {
+                  setLinkedin(e.target.value);
+                  setErrors((prev) => ({ ...prev, linkedin: "" }));
+                }}
                 placeholder="https://linkedin.com/company/..."
+                aria-invalid={!!errors.linkedin}
                 className={fieldCls}
               />
+              {errors.linkedin && (
+                <p role="alert" className="text-[12px] text-[#DC2626]">
+                  {errors.linkedin}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
-              <Label className={labelCls}>
+              <Label htmlFor="co-facebook" className={labelCls}>
                 <span className="inline-flex items-center gap-1">
                   <Globe className="size-3.5 text-[#306BD9]" />
                   Trang Facebook Tuyển dụng
                 </span>
               </Label>
               <Input
+                id="co-facebook"
                 value={facebook}
-                onChange={(e) => setFacebook(e.target.value)}
+                onChange={(e) => {
+                  setFacebook(e.target.value);
+                  setErrors((prev) => ({ ...prev, facebook: "" }));
+                }}
                 placeholder="https://facebook.com/..."
+                aria-invalid={!!errors.facebook}
                 className={fieldCls}
               />
+              {errors.facebook && (
+                <p role="alert" className="text-[12px] text-[#DC2626]">
+                  {errors.facebook}
+                </p>
+              )}
             </div>
           </div>
 
@@ -451,7 +564,7 @@ function CompanyForm({ company }: { company: CompanyRecord }) {
             <Button
               type="submit"
               disabled={save.isPending}
-              className="h-10 rounded-full bg-[#306BD9] px-7 text-[13.5px] font-bold text-white hover:bg-[#2458BD]"
+              className="h-10 rounded-full bg-[#306BD9] px-7 text-[13.5px] font-medium text-white hover:bg-[#2458BD]"
             >
               {save.isPending && <Loader2 className="size-4 animate-spin" />}
               Lưu thay đổi

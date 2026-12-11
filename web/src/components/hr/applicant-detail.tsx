@@ -4,8 +4,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
-  CheckCircle2,
   Clock,
   Download,
   ExternalLink,
@@ -23,8 +23,10 @@ import {
   Star,
   Tag,
   Trash2,
+  Undo2,
   Video,
   X,
+  XCircle,
 } from "lucide-react";
 import { ScoreRing } from "@/components/shared/brand";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -33,6 +35,7 @@ import {
   InterviewDialog,
   InterviewFeedbackDialog,
 } from "@/components/hr/interview-dialog";
+import { CvPreviewDialog } from "@/components/hr/cv-preview-dialog";
 import {
   Dialog,
   DialogContent,
@@ -66,6 +69,7 @@ import {
 import {
   HR_TRANSITIONS,
   REJECTION_REASONS,
+  STATUS_META as SHARED_STATUS_META,
 } from "@/lib/recruitment/status";
 import type { AiEvaluationRecord, InterviewRecord } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
@@ -501,11 +505,13 @@ function CvViewerTab({ app }: { app: EnrichedApplication }) {
 /* ---------------------------------------------------------------- TAB 4: PHỎNG VẤN */
 function InterviewsTab({
   app,
+  canSchedule,
   onScheduleNew,
   onEditInterview,
   onOpenScorecard,
 }: {
   app: EnrichedApplication;
+  canSchedule: boolean;
   onScheduleNew: () => void;
   onEditInterview: (iv: InterviewRecord) => void;
   onOpenScorecard: (iv: InterviewRecord) => void;
@@ -570,7 +576,13 @@ function InterviewsTab({
         <Button
           type="button"
           onClick={onScheduleNew}
-          className="h-9 rounded-full bg-[#306BD9] px-4 text-[12.5px] font-bold text-white hover:bg-[#2458BD]"
+          disabled={!canSchedule}
+          title={
+            !canSchedule
+              ? "Hồ sơ đã kết thúc quy trình, không thể tạo lịch phỏng vấn mới"
+              : undefined
+          }
+          className="h-9 rounded-full bg-[#306BD9] px-4 text-[12.5px] font-medium text-white hover:bg-[#2458BD] disabled:opacity-50"
         >
           <Plus className="size-4" />
           Tạo lịch phỏng vấn
@@ -638,37 +650,37 @@ function InterviewsTab({
                         .ics
                       </a>
                     </Button>
-                    {iv.status !== "cancelled" && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => onEditInterview(iv)}
-                          className="h-7.5 rounded-lg border-[#D9D9D9] bg-white px-2.5 text-[11.5px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
-                        >
-                          Đổi lịch
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => onOpenScorecard(iv)}
-                          className="h-7.5 rounded-lg bg-[#16A34A] px-2.5 text-[11.5px] font-bold text-white hover:bg-[#15803D]"
-                        >
-                          {iv.feedback ? "Sửa phiếu điểm" : "Ghi phiếu đánh giá"}
-                        </Button>
-                        {iv.status !== "completed" && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => cancelInterview(iv)}
-                            className="h-7.5 rounded-lg border-[#FECACA] bg-white px-2.5 text-[11.5px] font-bold text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                          >
-                            Hủy
-                          </Button>
-                        )}
-                      </>
+                    {iv.status === "scheduled" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onEditInterview(iv)}
+                        className="h-7.5 rounded-lg border-[#D9D9D9] bg-white px-2.5 text-[11.5px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                      >
+                        Đổi lịch
+                      </Button>
+                    )}
+                    {(iv.status === "scheduled" || iv.status === "completed") && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => onOpenScorecard(iv)}
+                        className="h-7.5 rounded-lg bg-[#16A34A] px-2.5 text-[11.5px] font-medium text-white hover:bg-[#15803D]"
+                      >
+                        {iv.feedback ? "Sửa phiếu điểm" : "Ghi phiếu đánh giá"}
+                      </Button>
+                    )}
+                    {iv.status === "scheduled" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => cancelInterview(iv)}
+                        className="h-7.5 rounded-lg border-[#FECACA] bg-white px-2.5 text-[11.5px] font-medium text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      >
+                        Hủy
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -898,6 +910,7 @@ export function ApplicantDetail({
   const [rejectReason, setRejectReason] = useState<string>(REJECTION_REASONS[0]);
   const [rejectNote, setRejectNote] = useState<string>("");
   const [tagDraft, setTagDraft] = useState<string>("");
+  const [cvPreviewOpen, setCvPreviewOpen] = useState(false);
 
   if (!app) {
     if (detailQ.isLoading) {
@@ -911,6 +924,10 @@ export function ApplicantDetail({
   const currentStatus = toHrStatus(currentApp.status);
   const allowedNext = HR_TRANSITIONS[currentStatus] ?? [];
   const tags = currentApp.tags ?? [];
+  const canScheduleInterview = !["rejected", "withdrawn", "accepted"].includes(
+    currentStatus
+  );
+  const hasCv = Boolean(currentApp.cv_profile);
 
   async function handleTransition(next: HrStatus) {
     if (next === "rejected") {
@@ -1084,7 +1101,7 @@ export function ApplicantDetail({
                 </span>
               ))}
               {SUGGESTED_TAGS.filter((t) => !tags.includes(t))
-                .slice(0, 3)
+                .slice(0, 2)
                 .map((s) => (
                   <Button
                     key={s}
@@ -1106,21 +1123,42 @@ export function ApplicantDetail({
                     void handleAddTag(tagDraft);
                   }
                 }}
-                placeholder="Thêm thẻ..."
-                className="h-6 w-24 rounded-md border-transparent bg-transparent px-1.5 py-0 text-[11.5px] shadow-none focus-visible:border-[#306BD9] focus-visible:bg-white focus-visible:ring-0"
+                placeholder="+ Nhập thẻ..."
+                className="h-6 w-28 rounded-full border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-0 text-[11px] text-[#334155] shadow-none placeholder:text-[#94A3B8] focus-visible:border-solid focus-visible:border-[#306BD9] focus-visible:bg-white focus-visible:ring-0"
               />
             </div>
           </div>
 
-          {/* Nút hẹn phỏng vấn nhanh */}
+          {/* Nút xem CV nhanh & hẹn phỏng vấn */}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
+              variant="outline"
+              disabled={!hasCv}
+              onClick={() => setCvPreviewOpen(true)}
+              title={
+                hasCv
+                  ? "Mở xem nhanh CV gốc không cần chuyển tab"
+                  : "Hồ sơ không có tệp CV đính kèm"
+              }
+              className="h-9 rounded-full border-[#BFDBFE] bg-[#F5F9FF] px-3.5 text-[12.5px] font-medium text-[#306BD9] hover:border-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#2458BD]"
+            >
+              <FileText className="size-4" />
+              Xem CV
+            </Button>
+            <Button
+              type="button"
+              disabled={!canScheduleInterview}
+              title={
+                !canScheduleInterview
+                  ? "Hồ sơ đã kết thúc quy trình, không thể hẹn phỏng vấn"
+                  : undefined
+              }
               onClick={() => {
                 setEditingInterview(null);
                 setInterviewDialogOpen(true);
               }}
-              className="h-9 rounded-full bg-[#6D28D9] px-4 text-[12.5px] font-bold text-white shadow-xs hover:bg-[#5B21B6]"
+              className="h-9 rounded-full bg-[#6D28D9] px-4 text-[12.5px] font-medium text-white shadow-xs hover:bg-[#5B21B6] disabled:opacity-50"
             >
               <CalendarClock className="size-4" />
               Hẹn phỏng vấn
@@ -1139,7 +1177,7 @@ export function ApplicantDetail({
 
         {/* Thanh chuyển trạng thái theo đúng quy trình (Pipeline) */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
-          <div className="flex items-center gap-2 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
             <span className="font-bold text-[#475569]">
               Chuyển vòng xét duyệt:
             </span>
@@ -1148,30 +1186,67 @@ export function ApplicantDetail({
                 Quy trình đã kết thúc ({STATUS_META[currentStatus].label})
               </span>
             ) : (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {allowedNext.map((next) => {
-                  const isReject = next === "rejected";
-                  return (
-                    <Button
-                      key={next}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={updateApp.isPending}
-                      onClick={() => void handleTransition(next)}
-                      className={cn(
-                        "h-8 rounded-full px-3 text-[12px] font-bold",
-                        isReject
-                          ? "border-[#FECACA] bg-white text-[#B91C1C] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
-                          : "border-[#306BD9] bg-white text-[#306BD9] hover:bg-[#306BD9] hover:text-white"
-                      )}
-                    >
-                      {!isReject && <CheckCircle2 className="size-3.5" />}
-                      {STATUS_META[next].label}
-                    </Button>
-                  );
-                })}
-              </div>
+              (() => {
+                const curStep = SHARED_STATUS_META[currentStatus].step;
+                const forwardSteps = allowedNext.filter(
+                  (n) =>
+                    n !== "rejected" &&
+                    (curStep < 0 || SHARED_STATUS_META[n].step > curStep)
+                );
+                const backwardSteps = allowedNext.filter(
+                  (n) =>
+                    n !== "rejected" &&
+                    curStep >= 0 &&
+                    SHARED_STATUS_META[n].step < curStep
+                );
+                const canReject = allowedNext.includes("rejected");
+
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {forwardSteps.map((next) => (
+                      <Button
+                        key={next}
+                        type="button"
+                        size="sm"
+                        disabled={updateApp.isPending}
+                        onClick={() => void handleTransition(next)}
+                        className="h-8 gap-1 rounded-full bg-[#306BD9] px-3.5 text-[12px] font-bold text-white shadow-2xs hover:bg-[#2458BD]"
+                      >
+                        <ArrowRight className="size-3.5" />
+                        {STATUS_META[next].label}
+                      </Button>
+                    ))}
+                    {backwardSteps.map((next) => (
+                      <Button
+                        key={next}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updateApp.isPending}
+                        onClick={() => void handleTransition(next)}
+                        className="h-8 gap-1 rounded-full border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold text-[#475569] hover:bg-[#F1F5F9] hover:text-[#1E293B]"
+                      >
+                        <Undo2 className="size-3.5" />
+                        {STATUS_META[next].label}
+                      </Button>
+                    ))}
+                    {canReject && (
+                      <Button
+                        key="rejected"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updateApp.isPending}
+                        onClick={() => void handleTransition("rejected")}
+                        className="h-8 gap-1 rounded-full border-[#FECACA] bg-white px-3 text-[12px] font-bold text-[#B91C1C] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                      >
+                        <XCircle className="size-3.5" />
+                        Từ chối
+                      </Button>
+                    )}
+                  </div>
+                );
+              })()
             )}
           </div>
           {app.rejection_reason && currentStatus === "rejected" && (
@@ -1268,6 +1343,7 @@ export function ApplicantDetail({
       {activeTab === "interviews" && (
         <InterviewsTab
           app={app}
+          canSchedule={canScheduleInterview}
           onScheduleNew={() => {
             setEditingInterview(null);
             setInterviewDialogOpen(true);
@@ -1301,6 +1377,13 @@ export function ApplicantDetail({
         onOpenChange={(o) => !o && setScorecardInterview(null)}
         interview={scorecardInterview}
         candidateName={c?.full_name}
+      />
+
+      {/* Hộp thoại xem nhanh CV */}
+      <CvPreviewDialog
+        open={cvPreviewOpen}
+        onOpenChange={setCvPreviewOpen}
+        application={currentApp}
       />
 
       {/* Hộp thoại chọn lý do từ chối (Bắt buộc theo QT-05) */}

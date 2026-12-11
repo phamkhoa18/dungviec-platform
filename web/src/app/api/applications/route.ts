@@ -46,6 +46,15 @@ export async function GET(req: Request) {
   const q = (searchParams.get("q") || "").trim();
   const sortBy = searchParams.get("sortBy") || "score_desc";
   const minScore = Number(searchParams.get("minScore") || 0);
+  const maxScoreRaw = searchParams.get("maxScore");
+  const maxScore =
+    maxScoreRaw !== null && maxScoreRaw !== "" && Number.isFinite(Number(maxScoreRaw))
+      ? Number(maxScoreRaw)
+      : null;
+  const unviewed = searchParams.get("unviewed") === "1";
+  const days = Math.max(0, Number(searchParams.get("days") || 0));
+  const fromDate = searchParams.get("fromDate");
+  const toDate = searchParams.get("toDate");
   const page = Math.max(1, Number(searchParams.get("page") || 1));
   const limit = Math.min(200, Math.max(0, Number(searchParams.get("limit") || 0)));
   const compact = searchParams.get("compact") === "1";
@@ -58,6 +67,11 @@ export async function GET(req: Request) {
     fit: fitParam,
     q,
     minScore,
+    maxScore,
+    unviewed,
+    days,
+    fromDate,
+    toDate,
     sortBy,
     page,
     limit,

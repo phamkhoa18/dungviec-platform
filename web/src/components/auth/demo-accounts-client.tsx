@@ -1139,8 +1139,8 @@ export function DemoAccountsClient({
                 desc: "Bấm Đăng nhập ngay ở tài khoản hr@fptsoftware.com để xem Tổng quan tuyển dụng & Quản lý tin.",
               },
               {
-                step: "Bước 2 · Nạp kho 200 CV",
-                desc: "Vào Tin tuyển dụng, tạo tin mới hoặc chọn Nạp CV từ kho mẫu để xem AI BAAI/bge-m3 chấm điểm hàng loạt.",
+                step: "Bước 2 · Lọc, sắp xếp & từ chối AI",
+                desc: "Vào mục Ứng viên (hoặc bấm Ctrl+K) để tìm nhanh, sắp xếp theo điểm AI / ngày nộp CV và gửi từ chối hàng loạt hồ sơ chưa phù hợp.",
               },
               {
                 step: "Bước 3 · Đổi sang Ứng viên",

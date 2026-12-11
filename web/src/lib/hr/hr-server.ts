@@ -104,6 +104,9 @@ export function applyStatusChange(
   const now = new Date().toISOString();
   app.status = target;
   app.updated_at = now;
+  if (actor.role === "hr" && !app.viewed_by_hr_at) {
+    app.viewed_by_hr_at = now;
+  }
   app.status_history = app.status_history || [];
   app.status_history.push({
     from,
@@ -113,8 +116,18 @@ export function applyStatusChange(
     at: now,
     note: opts.note || null,
   });
-  if (target === "rejected") app.rejection_reason = opts.rejection_reason || "Lý do khác";
-  else if (from === "rejected") app.rejection_reason = null;
+  if (target === "rejected") {
+    app.rejection_reason = opts.rejection_reason || "Lý do khác";
+    // Tự động hủy mọi lịch phỏng vấn đang chờ khi HR từ chối hồ sơ
+    for (const iv of db.interviews) {
+      if (iv.application_id === app.id && iv.status === "scheduled") {
+        iv.status = "cancelled";
+        iv.updated_at = now;
+      }
+    }
+  } else if (from === "rejected") {
+    app.rejection_reason = null;
+  }
 
   if (actor.role === "hr") {
     pushNotification(db, {
@@ -285,7 +298,10 @@ export function jobStatsFromCollections(
   );
   return {
     applications_count: apps.length,
-    new_count: apps.filter((a) => !a.viewed_by_hr_at).length,
+    new_count: apps.filter((a) => {
+      const st = normalizeStatus(a.status);
+      return !a.viewed_by_hr_at && st !== "rejected" && st !== "withdrawn";
+    }).length,
     interviewing_count: apps.filter(
       (a) => normalizeStatus(a.status) === "interviewing"
     ).length,
