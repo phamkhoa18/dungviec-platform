@@ -600,8 +600,17 @@ function CandidatesViewContent({
   const [bulkRejectSendEmail, setBulkRejectSendEmail] = useState<boolean>(true);
   const [unsuitableRejectOpen, setUnsuitableRejectOpen] = useState(false);
 
-  const hasActiveFilters =
-    jobId !== "all" ||
+  const selectedJob = useMemo(
+    () =>
+      jobId === "all"
+        ? null
+        : (jobsQ.data ?? []).find((j) => String(j.id) === jobId) ?? null,
+    [jobId, jobsQ.data]
+  );
+
+  // Tách phạm vi vị trí (jobId) khỏi bộ lọc phụ: bấm "Xóa bộ lọc" chỉ xóa điều kiện lọc trong vị trí đang xem,
+  // tuyệt đối không tự nhảy sang "Tất cả vị trí" làm lẫn CV của JD khác.
+  const hasSubFilters =
     fit !== "all" ||
     status !== "all" ||
     unviewedOnly ||
@@ -609,8 +618,7 @@ function CandidatesViewContent({
     toDate !== "" ||
     query.trim() !== "";
 
-  const resetFilters = useCallback(() => {
-    setJobId("all");
+  const resetSubFilters = useCallback(() => {
     setFit("all");
     setStatus("all");
     setUnviewedOnly(false);
@@ -830,6 +838,7 @@ function CandidatesViewContent({
             value={jobId}
             onChange={(v) => {
               setJobId(v);
+              setSelectedId(null);
               setPage(1);
             }}
           >
@@ -991,13 +1000,13 @@ function CandidatesViewContent({
                 <Loader2 className="size-3.5 animate-spin text-[#306BD9]" />
               )}
             </span>
-            {hasActiveFilters && (
+            {hasSubFilters && (
               <Button
                 type="button"
                 variant="outline"
                 size="xs"
-                onClick={resetFilters}
-                className="h-6.5 gap-1 rounded-full border-[#E2E8F0] px-2.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+                onClick={resetSubFilters}
+                className="h-6.5 gap-1 rounded-full border-[#E2E8F0] px-2.5 text-[11px] font-medium text-[#475569] hover:bg-[#F8FAFC]"
               >
                 <X className="size-3" />
                 Xóa bộ lọc
@@ -1160,31 +1169,63 @@ function CandidatesViewContent({
         </Panel>
       ) : visible.length === 0 ? (
         <Panel>
-          <EmptyState
-            title={
-              !hasActiveFilters
-                ? "Chưa có ứng viên nào nộp hồ sơ"
-                : "Không có hồ sơ khớp bộ lọc"
+          {(() => {
+            const totalInScope = summary?.totalInScope ?? 0;
+            const jobHasNoApps = jobId !== "all" && totalInScope === 0;
+            if (jobHasNoApps) {
+              return (
+                <EmptyState
+                  title="Vị trí này chưa có ứng viên nào nộp hồ sơ"
+                  hint={
+                    selectedJob
+                      ? `Khi ứng viên nộp CV vào vị trí "${selectedJob.title}", AI sẽ tự động phân tích và xếp hạng tại đây.`
+                      : "Khi ứng viên nộp CV vào vị trí này, AI sẽ tự động phân tích và xếp hạng tại đây."
+                  }
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setJobId("all");
+                        setSelectedId(null);
+                        setPage(1);
+                      }}
+                      className="h-9 gap-1.5 rounded-full border-[#CBD5E1] px-4 text-[13px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                    >
+                      Xem tất cả vị trí
+                    </Button>
+                  }
+                />
+              );
             }
-            hint={
-              !hasActiveFilters
-                ? "Khi ứng viên nộp CV, AI sẽ phân tích và xếp hạng tại đây."
-                : "Hãy thử bỏ bớt điều kiện lọc hoặc từ khóa tìm kiếm."
-            }
-            action={
-              hasActiveFilters ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={resetFilters}
-                  className="h-10 gap-1.5 rounded-full border-[#CBD5E1] px-5 text-[13.5px] font-bold text-[#334155] hover:bg-[#F8FAFC]"
-                >
-                  <X className="size-4" />
-                  Xóa bộ lọc đang chọn
-                </Button>
-              ) : undefined
-            }
-          />
+            return (
+              <EmptyState
+                title={
+                  !hasSubFilters
+                    ? "Chưa có ứng viên nào nộp hồ sơ"
+                    : "Không có hồ sơ khớp bộ lọc"
+                }
+                hint={
+                  !hasSubFilters
+                    ? "Khi ứng viên nộp CV, AI sẽ phân tích và xếp hạng tại đây."
+                    : "Hãy thử bỏ bớt điều kiện lọc hoặc từ khóa tìm kiếm."
+                }
+                action={
+                  hasSubFilters ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={resetSubFilters}
+                      className="h-9 gap-1.5 rounded-full border-[#CBD5E1] px-4 text-[13px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                    >
+                      <X className="size-4" />
+                      Xóa bộ lọc đang chọn
+                    </Button>
+                  ) : undefined
+                }
+              />
+            );
+          })()}
         </Panel>
       ) : viewMode === "kanban" ? (
         /* CHẾ ĐỘ BẢNG KANBAN */
