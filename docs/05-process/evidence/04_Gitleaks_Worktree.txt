@@ -1,0 +1,4 @@
+8:54PM INF scanned ~1614341 bytes (1.61 MB) in 74.8ms
+8:54PM INF no leaks found
+
+Exit code: 0

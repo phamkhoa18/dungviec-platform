@@ -1,0 +1,3806 @@
+openapi: 3.0.3
+info:
+  title: Đúng Việc — Web Application REST API
+  version: 2.0.0
+  description: >-
+    Đặc tả OpenAPI 3.0.3 đầy đủ cho toàn bộ 33 tệp Route Handler (50 phương thức HTTP) của
+    hệ thống tuyển dụng tích hợp AI "Đúng Việc" trên nền tảng Next.js 16.4.2 App Router.
+    Đối chiếu mã nguồn thực tế ngày 28/12/2026 (HEAD 1bdf299 cộng các bản sửa bảo mật chưa commit).
+servers:
+  - url: http://localhost:3000
+    description: Máy chủ ứng dụng Next.js cục bộ (next dev / next start)
+tags:
+  - name: Auth
+    description: Nhóm 1 — Xác thực, đăng ký, quản lý phiên tài khoản và khôi phục mật khẩu OTP (7 tệp, 8 phương thức)
+  - name: Jobs
+    description: Nhóm 2 — Quản lý tin tuyển dụng, tra cứu việc làm công khai, nhân bản và chấm lại theo tin (5 tệp, 9 phương thức)
+  - name: Applications
+    description: Nhóm 3 — Nộp đơn, xét duyệt hồ sơ 360 độ, ghi chú nội bộ, từ chối hàng loạt và xuất CSV (5 tệp, 10 phương thức)
+  - name: CV & Files
+    description: Nhóm 4 — Quản lý danh sách CV, đọc lại CV qua AI và cấp phát tệp CV riêng tư có kiểm quyền (4 tệp, 6 phương thức)
+  - name: Candidate Profile
+    description: Nhóm 5 — Quản lý hồ sơ năng lực chính thức của ứng viên với theo dõi nguồn trường dữ liệu (1 tệp, 2 phương thức)
+  - name: Interviews
+    description: Nhóm 6 — Đặt lịch phỏng vấn, chống trùng giờ, phản hồi của ứng viên, phiếu chấm và xuất lịch .ics (3 tệp, 4 phương thức)
+  - name: Companies & Media
+    description: Nhóm 7 — Quản lý hồ sơ doanh nghiệp, tải lên/tối ưu ảnh WebP và phục vụ tệp ảnh từ storage/media (3 tệp, 5 phương thức)
+  - name: Notifications
+    description: Nhóm 8 — Truy vấn thông báo trong ứng dụng và đánh dấu đã đọc (1 tệp, 2 phương thức)
+  - name: HR & Utilities
+    description: Nhóm 9 — Bảng điều khiển thống kê HR, chẩn đoán trạng thái AI/DB và tra cứu tỉnh thành, mã số thuế (4 tệp, 4 phương thức)
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerAccount
+      summary: Đăng ký tài khoản Ứng viên hoặc Nhà tuyển dụng (kèm xác thực MST VietQR cho HR)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 6
+                full_name:
+                  type: string
+                  minLength: 2
+                fullName:
+                  type: string
+                  minLength: 2
+                  description: Bí danh tương thích cho trường full_name
+                phone:
+                  type: string
+                  nullable: true
+                role:
+                  type: string
+                  enum: [candidate, hr]
+                  default: candidate
+                tax_code:
+                  type: string
+                  description: Bắt buộc khi role="hr" (10 hoặc 13 chữ số; xác thực trạng thái hoạt động qua VietQR)
+                taxCode:
+                  type: string
+                  description: Bí danh tương thích cho tax_code
+                website:
+                  type: string
+                  nullable: true
+                description:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: Tạo tài khoản thành công, khởi tạo hồ sơ công ty (nếu HR) và cấp cookie phiên dv_token
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetSessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionMutationResponse"
+        "400":
+          description: Email/họ tên/mật khẩu không hợp lệ hoặc định dạng mã số thuế sai (INVALID_FORMAT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Mã số thuế không tồn tại trên hệ thống Tổng cục Thuế / VietQR (NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Trùng email đã đăng ký hoặc trùng mã số thuế doanh nghiệp (DUPLICATE_TAX_CODE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Mã số thuế doanh nghiệp không ở trạng thái đang hoạt động (INACTIVE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi khởi tạo tài khoản
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Dịch vụ tra cứu mã số thuế VietQR tạm thời không khả dụng (UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      operationId: loginAccount
+      summary: Đăng nhập theo vai trò và nhận cookie phiên dv_token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                role:
+                  type: string
+                  enum: [candidate, hr]
+                  description: Tab vai trò người dùng chọn trên giao diện (admin bỏ qua bước kiểm tra này)
+      responses:
+        "200":
+          description: Đăng nhập thành công và đính kèm cookie phiên dv_token
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetSessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionMutationResponse"
+        "400":
+          description: Thiếu email hoặc mật khẩu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Email hoặc mật khẩu không chính xác
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản thuộc phân hệ khác với tab vai trò đã chọn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutAccount
+      summary: Đăng xuất và xóa cookie phiên dv_token
+      security: []
+      responses:
+        "200":
+          description: Đã xóa cookie phiên thành công
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetSessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimpleOkMessageResponse"
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentSessionContext
+      summary: Lấy thông tin người dùng đang đăng nhập cùng ngữ cảnh công ty/hồ sơ (không trả 401 khi khách gọi)
+      security:
+        - {}
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Ngữ cảnh người dùng hiện tại (trả user=null và mảng rỗng nếu chưa đăng nhập)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserContextPayload"
+    put:
+      tags: [Auth]
+      operationId: updateCurrentAccount
+      summary: Cập nhật thông tin tài khoản cá nhân (họ tên, SĐT, ảnh đại diện, mật khẩu mới)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                phone:
+                  type: string
+                  nullable: true
+                  pattern: "^(\\+84|0)\\d{9,10}$"
+                avatar_url:
+                  type: string
+                  nullable: true
+                  maxLength: 500
+                new_password:
+                  type: string
+                  minLength: 6
+      responses:
+        "200":
+          description: Đã cập nhật tài khoản và cấp lại cookie phiên dv_token
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetSessionCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionMutationResponse"
+        "400":
+          description: Họ tên, số điện thoại, URL ảnh hoặc mật khẩu mới không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy bản ghi tài khoản
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi cập nhật tài khoản
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordResetOtp
+      summary: Yêu cầu gửi mã OTP 6 chữ số khôi phục mật khẩu qua email (phản hồi trung tính chống dò tài khoản)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "200":
+          description: Phản hồi trung tính thông báo đã xử lý yêu cầu gửi mã OTP
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, expires_in_sec, resend_cooldown_sec]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  expires_in_sec:
+                    type: integer
+                    example: 600
+                  resend_cooldown_sec:
+                    type: integer
+                    example: 60
+        "400":
+          description: Địa chỉ email sai cú pháp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Yêu cầu gửi lại mã khi chưa hết thời gian chờ 60 giây
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ nội bộ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Không thể gửi email xác minh qua máy chủ SMTP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/verify-reset-otp:
+    post:
+      tags: [Auth]
+      operationId: verifyPasswordResetOtp
+      summary: Xác minh mã OTP 6 chữ số và nhận mã phiên đặt lại mật khẩu reset_token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, otp]
+              properties:
+                email:
+                  type: string
+                  format: email
+                otp:
+                  type: string
+                  pattern: "^\\d{6}$"
+      responses:
+        "200":
+          description: Xác minh OTP thành công và cấp reset_token hiệu lực 10 phút
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, reset_token, message]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  reset_token:
+                    type: string
+                  message:
+                    type: string
+        "400":
+          description: Mã OTP sai định dạng, không chính xác hoặc đã hết hạn 10 phút
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Nhập sai mã OTP đủ giới hạn tối đa 5 lần (mã hiện tại bị hủy)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi xác minh OTP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/reset-password:
+    post:
+      tags: [Auth]
+      operationId: resetPasswordWithToken
+      summary: Đặt lại mật khẩu mới bằng reset_token sau khi đã xác minh OTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, reset_token, new_password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                reset_token:
+                  type: string
+                new_password:
+                  type: string
+                  minLength: 6
+      responses:
+        "200":
+          description: Đặt lại mật khẩu thành công, thu hồi các phiên OTP cũ và đẩy thông báo bảo mật
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, role, message]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  role:
+                    $ref: "#/components/schemas/UserRole"
+                  message:
+                    type: string
+        "400":
+          description: Thiếu tham số, mật khẩu dưới 6 ký tự hoặc reset_token không khớp/hết hạn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tài khoản tương ứng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi đặt lại mật khẩu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/jobs:
+    get:
+      tags: [Jobs]
+      operationId: listJobs
+      summary: Tra cứu tin tuyển dụng công khai hoặc danh sách tin nội bộ của công ty HR (khi scope=hr hoặc mine=1)
+      security:
+        - {}
+        - cookieAuth: []
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [public, hr]
+          description: Đặt scope=hr để lấy toàn bộ tin của công ty HR đang đăng nhập kèm thống kê hồ sơ
+        - name: mine
+          in: query
+          schema:
+            type: string
+          description: Cờ tương thích (mine=1 tương đương scope=hr)
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, draft, closed, archived]
+          description: Bộ lọc trạng thái tin dành cho chế độ scope=hr
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Từ khóa tìm theo chức danh, công ty, kỹ năng, địa điểm
+        - name: category
+          in: query
+          schema:
+            type: string
+          description: Slug nhóm ngành nghề (chế độ công khai)
+        - name: city
+          in: query
+          schema:
+            type: string
+          description: Tỉnh/thành phố hoặc "remote" / "toan quoc" (chế độ công khai)
+        - name: type
+          in: query
+          schema:
+            type: string
+          description: Hình thức làm việc (Toàn thời gian, Bán thời gian, Thực tập, Remote...)
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [moi, luong]
+            default: moi
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Danh sách tin tuyển dụng công khai có phân trang hoặc danh sách tin của HR kèm thống kê
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobWithStats"
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  limit:
+                    type: integer
+        "401":
+          description: Chưa đăng nhập khi gọi với scope=hr hoặc mine=1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không phải tài khoản Nhà tuyển dụng (role != hr) khi gọi với scope=hr
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Jobs]
+      operationId: createJob
+      summary: Nhà tuyển dụng tạo tin tuyển dụng mới (lưu bản nháp hoặc đăng công khai)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobInputPayload"
+      responses:
+        "200":
+          description: Tạo tin tuyển dụng thành công và tính dấu vân tay jd_hash
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, job]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  job:
+                    $ref: "#/components/schemas/JobWithStats"
+        "400":
+          description: Chưa có hồ sơ công ty hoặc dữ liệu tin không hợp lệ (thiếu kỹ năng, hạn nộp quá khứ...)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không có vai trò hr
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi tạo tin tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/jobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Mã số nguyên id, chuỗi hex _id (24 ký tự) hoặc slug (GET hỗ trợ cả slug)
+        schema:
+          type: string
+    get:
+      tags: [Jobs]
+      operationId: getJobById
+      summary: Xem chi tiết một tin tuyển dụng (tin draft/archived chỉ hiển thị cho HR sở hữu)
+      security:
+        - {}
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Thông tin chi tiết tin tuyển dụng kèm hồ sơ công ty công khai và tổng số đơn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job:
+                    $ref: "#/components/schemas/JobWithStats"
+        "404":
+          description: Không tìm thấy tin hoặc tin ở trạng thái nháp/lưu trữ không thuộc quyền sở hữu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [Jobs]
+      operationId: updateJobPut
+      summary: Cập nhật thông tin hoặc trạng thái tin tuyển dụng (chỉ HR sở hữu tin theo QT-05)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobInputPayload"
+      responses:
+        "200":
+          description: Đã cập nhật tin tuyển dụng, tính lại jd_hash và báo số hồ sơ có điểm AI lỗi thời
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, jd_changed, job]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  jd_changed:
+                    type: boolean
+                  job:
+                    $ref: "#/components/schemas/JobWithStats"
+        "400":
+          description: Dữ liệu cập nhật vi phạm ràng buộc parseJobInput
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có vai trò hr hoặc tin thuộc công ty khác (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tin tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi cập nhật tin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: [Jobs]
+      operationId: updateJobPatch
+      summary: Cập nhật một phần thông tin hoặc trạng thái tin tuyển dụng (ủy quyền sang PUT)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobInputPayload"
+      responses:
+        "200":
+          description: Đã cập nhật tin tuyển dụng thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, jd_changed, job]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  jd_changed:
+                    type: boolean
+                  job:
+                    $ref: "#/components/schemas/JobWithStats"
+        "400":
+          description: Dữ liệu cập nhật không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Vi phạm phân quyền HR hoặc quyền sở hữu tin (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tin tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi cập nhật tin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [Jobs]
+      operationId: deleteOrArchiveJob
+      summary: Xóa hẳn tin tuyển dụng (nếu chưa có đơn) hoặc chuyển sang Lưu trữ (nếu đã có đơn)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Đã xóa tin hoặc chuyển tin vào trạng thái archived để bảo toàn hồ sơ ứng viên
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, archived, message]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  archived:
+                    type: boolean
+                  message:
+                    type: string
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có quyền xóa tin của công ty khác (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tin tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/jobs/{id}/duplicate:
+    post:
+      tags: [Jobs]
+      operationId: duplicateJob
+      summary: Nhân bản tin tuyển dụng thành bản nháp mới (tự gia hạn +30 ngày nếu hạn gốc đã qua)
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Đã nhân bản tin tuyển dụng thành bản nháp mới
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, job]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  job:
+                    $ref: "#/components/schemas/JobWithStats"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Nhà tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tin thuộc quyền sở hữu của HR
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/jobs/{id}/rescore-all:
+    post:
+      tags: [Jobs]
+      operationId: rescoreJobApplications
+      summary: Chấm lại điểm AI cho các đơn ứng tuyển thuộc tin khi nội dung JD thay đổi
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                onlyStale:
+                  type: boolean
+                  default: true
+                  description: Mặc định chỉ chấm lại đơn chưa có điểm, pending_evaluation hoặc lệch jd_hash
+      responses:
+        "200":
+          description: Hoàn tất chấm lại điểm AI cho danh sách hồ sơ mục tiêu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, rescored, failed]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  rescored:
+                    type: integer
+                  failed:
+                    type: integer
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Nhà tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tin thuộc quyền sở hữu của HR
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/jobs/{id}/view:
+    post:
+      tags: [Jobs]
+      operationId: incrementJobViewCount
+      summary: Tăng bộ đếm lượt xem cho tin tuyển dụng đang mở
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Đã tăng view_count (status="ok") hoặc bỏ qua nếu tin không ở trạng thái active (status="ignored")
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, ignored]
+                  view_count:
+                    type: integer
+
+  /api/applications:
+    get:
+      tags: [Applications]
+      operationId: listApplications
+      summary: Lấy danh sách đơn ứng tuyển (của ứng viên hoặc thuộc công ty HR, hỗ trợ lọc/sắp xếp phía máy chủ)
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: jobId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: fit
+          in: query
+          schema:
+            type: string
+            enum: [all, Good Fit, Potential Fit, No Fit, pending_evaluation]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: minScore
+          in: query
+          schema:
+            type: number
+        - name: maxScore
+          in: query
+          schema:
+            type: number
+        - name: unviewed
+          in: query
+          schema:
+            type: string
+            enum: ["0", "1"]
+        - name: days
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [score_desc, score_asc, newest, oldest, rating_desc, exp_desc, skills_desc, name_asc]
+            default: score_desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 200
+            default: 0
+        - name: compact
+          in: query
+          schema:
+            type: string
+            enum: ["0", "1"]
+      responses:
+        "200":
+          description: Danh sách đơn ứng tuyển đã lọc quyền sở hữu (ẩn toàn bộ dữ liệu AI và nội bộ nếu là candidate)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applications, total, page, limit, totalPages]
+                properties:
+                  applications:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApplicationView"
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  limit:
+                    type: integer
+                  totalPages:
+                    type: integer
+                  summary:
+                    type: object
+                    nullable: true
+                    description: Chỉ trả về cho vai trò HR
+                    properties:
+                      totalInScope:
+                        type: integer
+                      unviewedCount:
+                        type: integer
+                      pendingCount:
+                        type: integer
+                      goodFitCount:
+                        type: integer
+                      potentialFitCount:
+                        type: integer
+                      noFitCount:
+                        type: integer
+                      unsuitablePendingCount:
+                        type: integer
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Vai trò không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Applications]
+      operationId: submitApplication
+      summary: Ứng viên nộp đơn ứng tuyển vào tin đang mở (chụp cv_snapshot trước, chấm điểm AI đồng bộ)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                job_id:
+                  type: string
+                job_slug:
+                  type: string
+                cv_profile_id:
+                  type: integer
+                cover_letter:
+                  type: string
+                  maxLength: 3000
+                file:
+                  type: string
+                  format: binary
+                  description: Tệp CV mới (.pdf hoặc .docx, <= 5 MB) tải lên trực tiếp lúc ứng tuyển
+          application/json:
+            schema:
+              type: object
+              properties:
+                job_id:
+                  oneOf:
+                    - type: integer
+                    - type: string
+                job_slug:
+                  type: string
+                cv_profile_id:
+                  type: integer
+                  nullable: true
+                cover_letter:
+                  type: string
+                  maxLength: 3000
+      responses:
+        "200":
+          description: Đã lưu đơn ứng tuyển và thực hiện chấm điểm AI (hoặc ghi nhận pending_evaluation theo QT-06)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, application, cv_profile]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  application:
+                    $ref: "#/components/schemas/ApplicationRecord"
+                  cv_profile:
+                    $ref: "#/components/schemas/CvProfileRecord"
+        "400":
+          description: Tin đã đóng/quá hạn, thiếu CV hoặc tệp CV tải kèm vi phạm QT-01
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Ứng viên (HR bị từ chối nộp đơn)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tin tuyển dụng mục tiêu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Ứng viên đã có đơn ứng tuyển chưa rút cho vị trí này (QT-02)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi xử lý đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/applications/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Mã số nguyên id hoặc chuỗi hex _id của đơn ứng tuyển
+        schema:
+          type: string
+    get:
+      tags: [Applications]
+      operationId: getApplicationDetail
+      summary: Xem chi tiết hồ sơ ứng tuyển (HR mở lần đầu sẽ tự động ghi nhận viewed_by_hr_at và báo ứng viên)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Chi tiết hồ sơ 360 độ cho HR sở hữu tin hoặc bản đã lọc dữ liệu nội bộ cho Ứng viên sở hữu đơn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [application]
+                properties:
+                  application:
+                    $ref: "#/components/schemas/ApplicationView"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: HR truy cập đơn thuộc công ty khác (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn ứng tuyển (hoặc ứng viên truy cập đơn không thuộc mình)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: [Applications]
+      operationId: updateOrWithdrawApplication
+      summary: HR chuyển trạng thái đơn, chấm sao, gắn thẻ, ghi chú hoặc Ứng viên rút đơn
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [withdraw]
+                  description: Dành cho Ứng viên khi rút đơn
+                status:
+                  $ref: "#/components/schemas/ApplicationStatus"
+                rejection_reason:
+                  type: string
+                  maxLength: 200
+                  description: Bắt buộc khi HR chuyển trạng thái sang rejected
+                note:
+                  type: string
+                  maxLength: 500
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  nullable: true
+                tags:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    maxLength: 30
+                hr_notes:
+                  type: string
+                  maxLength: 2000
+      responses:
+        "200":
+          description: Cập nhật hồ sơ ứng tuyển thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, application]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  application:
+                    $ref: "#/components/schemas/ApplicationRecord"
+        "400":
+          description: Chuyển trạng thái không hợp lệ theo pipeline hoặc thiếu lý do từ chối
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có quyền xử lý đơn thuộc công ty khác (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Applications]
+      operationId: rescoreSingleApplication
+      summary: HR chấm lại điểm AI cho một đơn ứng tuyển cụ thể
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Đã chấm lại điểm AI và lưu lịch sử điểm trước đó (tối đa 10 mục)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, ai_evaluation]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  ai_evaluation:
+                    $ref: "#/components/schemas/AiEvaluationRecord"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có vai trò HR hoặc không sở hữu tin của đơn (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi khi gọi dịch vụ chấm điểm AI
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/applications/{id}/notes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Applications]
+      operationId: listApplicationNotes
+      summary: Xem danh sách ghi chú nội bộ của HR trên một đơn ứng tuyển
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Danh sách ghi chú nội bộ sắp xếp mới nhất trước
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notes]
+                properties:
+                  notes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApplicationNoteRecord"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không phải HR hoặc đơn không thuộc tin của công ty mình
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Applications]
+      operationId: createApplicationNote
+      summary: Thêm ghi chú nội bộ mới vào đơn ứng tuyển (chỉ HR sở hữu tin)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  minLength: 2
+                  maxLength: 2000
+      responses:
+        "200":
+          description: Đã thêm ghi chú nội bộ
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, note]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  note:
+                    $ref: "#/components/schemas/ApplicationNoteRecord"
+        "400":
+          description: Nội dung ghi chú quá ngắn (< 2 ký tự)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có quyền HR trên đơn ứng tuyển này
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [Applications]
+      operationId: deleteApplicationNote
+      summary: Xóa một ghi chú nội bộ do chính HR đang đăng nhập tạo ra
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: noteId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Đã xóa ghi chú thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có quyền sở hữu tin của đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn hoặc ghi chú không thuộc tác giả đang gọi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/applications/bulk:
+    post:
+      tags: [Applications]
+      operationId: bulkUpdateApplications
+      summary: Thao tác hàng loạt theo danh sách ID hoặc từ chối hàng loạt hồ sơ chưa phù hợp theo điểm AI
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+                  enum: [ids, unsuitable]
+                  default: ids
+                ids:
+                  type: array
+                  maxItems: 500
+                  items:
+                    oneOf:
+                      - type: integer
+                      - type: string
+                status:
+                  $ref: "#/components/schemas/ApplicationStatus"
+                rejection_reason:
+                  type: string
+                  maxLength: 200
+                note:
+                  type: string
+                  maxLength: 500
+                custom_message:
+                  type: string
+                  maxLength: 2000
+                send_email:
+                  type: boolean
+                  default: false
+                jobId:
+                  type: string
+                  nullable: true
+                fitMode:
+                  type: string
+                  enum: [no_fit, below_score]
+                  default: no_fit
+                maxScore:
+                  type: number
+                  minimum: 1
+                  maximum: 100
+                  default: 50
+                allowedStatuses:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/ApplicationStatus"
+                excludeIds:
+                  type: array
+                  items:
+                    type: integer
+                dryRun:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Kết quả xem trước (dryRun=true) hoặc kết quả thực thi cập nhật/từ chối hàng loạt
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/BulkDryRunResponse"
+                  - $ref: "#/components/schemas/BulkExecuteResponse"
+        "400":
+          description: Thiếu danh sách ID/trạng thái đích hoặc thiếu lý do từ chối
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không có vai trò Nhà tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/applications/export:
+    get:
+      tags: [Applications]
+      operationId: exportApplicationsCsv
+      summary: Xuất danh sách ứng viên theo bộ lọc hiện tại ra tệp CSV (UTF-8 BOM, 15 cột)
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: jobId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: fit
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: unviewed
+          in: query
+          schema:
+            type: string
+            enum: ["0", "1"]
+        - name: days
+          in: query
+          schema:
+            type: integer
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            default: score_desc
+      responses:
+        "200":
+          description: Nội dung tệp CSV có BOM UTF-8 sẵn sàng mở trên Excel
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Nhà tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/cv-profiles:
+    get:
+      tags: [CV & Files]
+      operationId: listCvProfiles
+      summary: Lấy danh sách hồ sơ CV đang hoạt động (chưa lưu trữ) của ứng viên
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Danh sách CV của ứng viên sắp xếp theo id giảm dần
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cv_profiles]
+                properties:
+                  cv_profiles:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CvProfileRecord"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [CV & Files]
+      operationId: uploadAndParseCvProfile
+      summary: Tải lên tệp CV (.pdf / .docx <= 5 MB) hoặc văn bản CV, bóc tách qua AI và lưu ngoài public/
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Tệp CV (.pdf hoặc .docx, > 0 byte và <= 5,0 MB theo validateCvFile)
+                cv_title:
+                  type: string
+          application/json:
+            schema:
+              type: object
+              properties:
+                file_name:
+                  type: string
+                  example: CV_Backend.pdf
+                cv_title:
+                  type: string
+                file_base64:
+                  type: string
+                  format: byte
+                  description: Chuỗi Base64 của tệp .pdf/.docx (<= 5,0 MB, kiểm tra validateCvFile)
+                raw_text:
+                  type: string
+                  maxLength: 100000
+                  description: Văn bản CV thuần (tối đa 100.000 ký tự)
+      responses:
+        "200":
+          description: Đã phân tích và lưu hồ sơ CV thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, cv_profile]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  cv_profile:
+                    $ref: "#/components/schemas/CvProfileRecord"
+        "400":
+          description: Vi phạm quy tắc QT-01 (sai đuôi, rỗng, > 5 MB, raw_text > 100.000 ký tự) hoặc lỗi đọc tệp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [CV & Files]
+      operationId: deleteOrArchiveCvProfile
+      summary: Xóa hồ sơ CV của ứng viên (ẩn mềm archived=true nếu CV đã gắn với đơn ứng tuyển)
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: Mã số nguyên id hoặc chuỗi hex _id của hồ sơ CV
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Đã xóa hoặc lưu trữ ẩn hồ sơ CV khỏi danh sách ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimpleOkMessageResponse"
+        "400":
+          description: Thiếu tham số truy vấn id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy hồ sơ CV thuộc sở hữu của ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/cv-profiles/{id}:
+    patch:
+      tags: [CV & Files]
+      operationId: updateCvProfileMetadata
+      summary: Đặt làm CV chính (is_default) hoặc đổi tên hiển thị của hồ sơ CV
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                is_default:
+                  type: boolean
+                cv_title:
+                  type: string
+                  minLength: 2
+                  maxLength: 120
+      responses:
+        "200":
+          description: Đã cập nhật thông tin hồ sơ CV
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, cv_profile]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  cv_profile:
+                    $ref: "#/components/schemas/CvProfileRecord"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy hồ sơ CV đang hoạt động của ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/cv-profiles/{id}/reparse:
+    post:
+      tags: [CV & Files]
+      operationId: reparseCvProfile
+      summary: Đọc và trích xuất lại kỹ năng từ tệp CV gốc trên đĩa qua dịch vụ AI
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Đã đọc lại nội dung văn bản và kỹ năng từ tệp CV
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, cv_profile]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  cv_profile:
+                    $ref: "#/components/schemas/CvProfileRecord"
+        "400":
+          description: Lỗi khi đọc lại tệp CV qua dịch vụ AI
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải Ứng viên
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy bản ghi CV hoặc tệp vật lý trên đĩa
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/files/cv/{id}:
+    get:
+      tags: [CV & Files]
+      operationId: downloadOrViewCvFile
+      summary: Xem trực tiếp hoặc tải xuống tệp CV riêng tư từ storage/cvs có kiểm tra quyền sở hữu
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: download
+          in: query
+          required: false
+          description: Đặt download=1 để ép Content-Disposition là attachment cho cả tệp PDF
+          schema:
+            type: string
+            enum: ["0", "1"]
+      responses:
+        "200":
+          description: Luồng dữ liệu nhị phân PDF hoặc DOCX kèm Cache-Control private, no-store
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Chưa đăng nhập (trả chuỗi text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+        "403":
+          description: Người gọi không sở hữu CV và không phải HR có đơn ứng tuyển dùng CV này (text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Không tìm thấy bản ghi CV hoặc tệp vật lý trên đĩa (text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/candidate-profile:
+    get:
+      tags: [Candidate Profile]
+      operationId: getCandidateProfile
+      summary: Lấy hồ sơ năng lực chính thức của ứng viên đang đăng nhập (tự khởi tạo nếu chưa có)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Hồ sơ năng lực chi tiết của ứng viên
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [candidate_profile]
+                properties:
+                  candidate_profile:
+                    $ref: "#/components/schemas/CandidateProfileRecord"
+        "401":
+          description: Chưa đăng nhập hoặc tài khoản không có vai trò candidate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy bản ghi người dùng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [Candidate Profile]
+      operationId: updateCandidateProfile
+      summary: Cập nhật hồ sơ năng lực của ứng viên và đánh dấu nguồn trường dữ liệu là manual
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                phone:
+                  type: string
+                  nullable: true
+                headline:
+                  type: string
+                  nullable: true
+                  maxLength: 200
+                date_of_birth:
+                  type: string
+                  nullable: true
+                gender:
+                  type: string
+                  nullable: true
+                address:
+                  type: string
+                  nullable: true
+                city:
+                  type: string
+                  nullable: true
+                summary:
+                  type: string
+                  nullable: true
+                  maxLength: 2000
+                links:
+                  type: object
+                skills:
+                  type: array
+                  items:
+                    type: object
+                experiences:
+                  type: array
+                  items:
+                    type: object
+                educations:
+                  type: array
+                  items:
+                    type: object
+                projects:
+                  type: array
+                  items:
+                    type: object
+                certifications:
+                  type: array
+                  items:
+                    type: object
+                languages:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        "200":
+          description: Đã lưu hồ sơ năng lực và làm mới cookie phiên dv_token
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetSessionCookie"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, candidate_profile]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  candidate_profile:
+                    $ref: "#/components/schemas/CandidateProfileRecord"
+        "400":
+          description: Họ tên hoặc số điện thoại không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập hoặc tài khoản không phải candidate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tài khoản
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi lưu hồ sơ năng lực
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/interviews:
+    get:
+      tags: [Interviews]
+      operationId: listInterviews
+      summary: Lấy danh sách lịch phỏng vấn của ứng viên hoặc thuộc các tin của công ty HR
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+          description: Mốc thời gian ISO bắt đầu lọc trên scheduled_at
+        - name: to
+          in: query
+          schema:
+            type: string
+          description: Mốc thời gian ISO kết thúc lọc trên scheduled_at
+        - name: applicationId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, scheduled, completed, cancelled, no_show]
+      responses:
+        "200":
+          description: Danh sách lịch phỏng vấn (ẩn trường feedback và candidate_email nếu người gọi là candidate)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [interviews]
+                properties:
+                  interviews:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/InterviewRecord"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Vai trò tài khoản không được phép truy cập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Interviews]
+      operationId: scheduleInterview
+      summary: HR đặt lịch phỏng vấn mới cho đơn ứng tuyển (kiểm tra trùng lịch và tự chuyển đơn sang interviewing)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [application_id, scheduled_at, location]
+              properties:
+                application_id:
+                  oneOf:
+                    - type: integer
+                    - type: string
+                scheduled_at:
+                  type: string
+                  format: date-time
+                duration_min:
+                  type: integer
+                  minimum: 15
+                  maximum: 480
+                  default: 60
+                mode:
+                  type: string
+                  enum: [online, offline]
+                  default: online
+                location:
+                  type: string
+                interviewer:
+                  type: string
+                  nullable: true
+                message:
+                  type: string
+                  nullable: true
+                force:
+                  type: boolean
+                  default: false
+                  description: Bỏ qua cảnh báo trùng khung giờ 409 với buổi phỏng vấn khác của cùng HR
+      responses:
+        "200":
+          description: Đã tạo lịch phỏng vấn và gửi thông báo lời mời cho ứng viên
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, interview]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  interview:
+                    $ref: "#/components/schemas/InterviewRecord"
+        "400":
+          description: Hồ sơ đã kết thúc quy trình hoặc thông tin thời gian/địa điểm không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không phải HR hoặc đơn không thuộc công ty của HR
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy đơn ứng tuyển
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Xung đột khung giờ với buổi phỏng vấn khác đang lên lịch của cùng HR (conflict=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/interviews/{id}:
+    patch:
+      tags: [Interviews]
+      operationId: updateOrRespondInterview
+      summary: Ứng viên phản hồi lịch hẹn hoặc HR dời giờ, đổi trạng thái và ghi phiếu đánh giá phỏng vấn
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                response:
+                  type: string
+                  enum: [accepted, declined, reschedule_requested]
+                  description: Trường dành cho Ứng viên phản hồi lời mời phỏng vấn
+                note:
+                  type: string
+                  maxLength: 500
+                scheduled_at:
+                  type: string
+                  format: date-time
+                duration_min:
+                  type: integer
+                  minimum: 15
+                  maximum: 480
+                mode:
+                  type: string
+                  enum: [online, offline]
+                location:
+                  type: string
+                interviewer:
+                  type: string
+                  nullable: true
+                message:
+                  type: string
+                  nullable: true
+                status:
+                  type: string
+                  enum: [scheduled, completed, cancelled, no_show]
+                feedback:
+                  type: object
+                  properties:
+                    technical:
+                      type: integer
+                      minimum: 1
+                      maximum: 5
+                      nullable: true
+                    communication:
+                      type: integer
+                      minimum: 1
+                      maximum: 5
+                      nullable: true
+                    culture_fit:
+                      type: integer
+                      minimum: 1
+                      maximum: 5
+                      nullable: true
+                    overall:
+                      type: integer
+                      minimum: 1
+                      maximum: 5
+                      nullable: true
+                    result:
+                      type: string
+                      enum: [pass, fail, consider]
+                      nullable: true
+                    comment:
+                      type: string
+                      maxLength: 2000
+                      nullable: true
+                force:
+                  type: boolean
+      responses:
+        "200":
+          description: Đã cập nhật lịch phỏng vấn hoặc ghi nhận phản hồi/phiếu đánh giá
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, interview]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  interview:
+                    $ref: "#/components/schemas/InterviewRecord"
+        "400":
+          description: Lịch đã hủy/kết thúc không thể sửa hoặc tham số phản hồi không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Không có quyền truy cập lịch phỏng vấn của công ty khác (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy lịch phỏng vấn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Dời giờ gây trùng lịch với buổi phỏng vấn khác của HR (conflict=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/interviews/{id}/ics:
+    get:
+      tags: [Interviews]
+      operationId: downloadInterviewIcs
+      summary: Tải tệp sự kiện lịch phỏng vấn chuẩn iCalendar (.ics) có nhắc hẹn trước 30 phút
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Tệp lịch VCALENDAR 2.0 (phong-van-<id>.ics)
+          content:
+            text/calendar:
+              schema:
+                type: string
+        "401":
+          description: Chưa đăng nhập (text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+        "403":
+          description: Người gọi không phải ứng viên của buổi hẹn và không phải HR sở hữu tin (text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Không tìm thấy lịch phỏng vấn (text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/companies:
+    get:
+      tags: [Companies & Media]
+      operationId: listCompanies
+      summary: Lấy danh sách doanh nghiệp công khai (ẩn MST) kèm bản ghi myCompany đầy đủ nếu người gọi là HR
+      security:
+        - {}
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Danh sách công ty đã lọc trường nhạy cảm và hồ sơ công ty của HR đang đăng nhập
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [companies, myCompany]
+                properties:
+                  companies:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CompanyRecord"
+                  myCompany:
+                    allOf:
+                      - $ref: "#/components/schemas/CompanyRecord"
+                    nullable: true
+    put:
+      tags: [Companies & Media]
+      operationId: updateMyCompany
+      summary: HR cập nhật hồ sơ doanh nghiệp của mình (khóa sửa tên và địa chỉ nếu công ty đã xác thực MST)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                company_name:
+                  type: string
+                name:
+                  type: string
+                address:
+                  type: string
+                website:
+                  type: string
+                  nullable: true
+                logo_url:
+                  type: string
+                  nullable: true
+                cover_url:
+                  type: string
+                  nullable: true
+                description:
+                  type: string
+                  nullable: true
+                industry:
+                  type: string
+                  nullable: true
+                company_size:
+                  type: string
+                  nullable: true
+                benefits:
+                  type: array
+                  maxItems: 12
+                  items:
+                    type: string
+                    maxLength: 120
+                social_links:
+                  type: object
+                  properties:
+                    facebook:
+                      type: string
+                      nullable: true
+                    linkedin:
+                      type: string
+                      nullable: true
+      responses:
+        "200":
+          description: Đã lưu hồ sơ doanh nghiệp thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message, company]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  company:
+                    $ref: "#/components/schemas/CompanyRecord"
+        "400":
+          description: Tên/địa chỉ trống (với công ty chưa xác thực) hoặc URL website/ảnh/mạng xã hội sai quy cách
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Chưa đăng nhập hoặc tài khoản không có vai trò hr (QT-05)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi cập nhật doanh nghiệp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/media/upload:
+    post:
+      tags: [Companies & Media]
+      operationId: uploadMediaImage
+      summary: Tải lên ảnh đại diện, logo hoặc ảnh bìa (kiểm tra magic bytes JPG/PNG/WebP và nén WebP bằng sharp)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [kind, file]
+              properties:
+                kind:
+                  type: string
+                  enum: [avatar, company_logo, company_cover]
+                file:
+                  type: string
+                  format: binary
+                  description: Tệp ảnh JPG, PNG hoặc WebP (> 0 byte, <= 10 MB; không chấp nhận SVG/GIF)
+      responses:
+        "200":
+          description: Đã tối ưu, lưu ảnh vào storage/media và cập nhật bản ghi người dùng hoặc công ty
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, url, bytes, originalBytes, savedPercent, width, height, format, message]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  url:
+                    type: string
+                  bytes:
+                    type: integer
+                  originalBytes:
+                    type: integer
+                  savedPercent:
+                    type: integer
+                  width:
+                    type: integer
+                  height:
+                    type: integer
+                  format:
+                    type: string
+                    example: WEBP
+                  message:
+                    type: string
+                  user:
+                    $ref: "#/components/schemas/PublicUser"
+                  company:
+                    $ref: "#/components/schemas/CompanyRecord"
+        "400":
+          description: Loại ảnh sai, tệp rỗng/quá 10 MB, sai magic bytes hoặc dữ liệu ảnh > 2 MB bị hỏng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải HR nhưng tải lên company_logo hoặc company_cover
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy bản ghi tài khoản hoặc hồ sơ doanh nghiệp của HR
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ khi lưu ảnh
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [Companies & Media]
+      operationId: removeMediaImage
+      summary: Gỡ ảnh đại diện, logo hoặc ảnh bìa hiện tại và xóa tệp vật lý trong storage/media
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [avatar, company_logo, company_cover]
+      responses:
+        "200":
+          description: Đã gỡ đường dẫn ảnh trong DB và dọn tệp cũ
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, message]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+                  user:
+                    $ref: "#/components/schemas/PublicUser"
+                  company:
+                    $ref: "#/components/schemas/CompanyRecord"
+        "400":
+          description: Tham số kind không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không phải HR nhưng yêu cầu gỡ ảnh công ty
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Không tìm thấy tài khoản hoặc doanh nghiệp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/files/media/{kind}/{filename}:
+    get:
+      tags: [Companies & Media]
+      operationId: getMediaFile
+      summary: Phục vụ công khai tệp ảnh đã chuẩn hóa từ web/storage/media/ (chống path traversal, cache immutable)
+      security: []
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [avatar, company_logo, company_cover]
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-zA-Z0-9._-]+$"
+      responses:
+        "200":
+          description: Dữ liệu nhị phân ảnh kèm X-Content-Type-Options nosniff và Cache-Control 1 năm
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Không tìm thấy tệp ảnh hoặc đường dẫn không hợp lệ (text/plain)
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: Lấy danh sách thông báo gần nhất và số lượng chưa đọc (trả rỗng nếu chưa đăng nhập)
+      security:
+        - {}
+        - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Danh sách thông báo của người dùng và tổng số thông báo chưa đọc
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notifications, unread]
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NotificationRecord"
+                  unread:
+                    type: integer
+    patch:
+      tags: [Notifications]
+      operationId: markNotificationsRead
+      summary: Đánh dấu đã đọc một danh sách thông báo hoặc toàn bộ thông báo của người dùng
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  items:
+                    type: integer
+                all:
+                  type: boolean
+      responses:
+        "200":
+          description: Số lượng thông báo đã được chuyển sang trạng thái đã đọc
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, updated]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  updated:
+                    type: integer
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/hr/analytics:
+    get:
+      tags: [HR & Utilities]
+      operationId: getHrAnalyticsDashboard
+      summary: Tổng hợp số liệu KPI, phễu tuyển dụng, phân bố điểm AI và hoạt động gần đây cho Dashboard HR
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            minimum: 7
+            maximum: 90
+            default: 30
+      responses:
+        "200":
+          description: Dữ liệu thống kê toàn diện của các tin thuộc công ty HR đang đăng nhập
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - kpis
+                  - funnel
+                  - status_breakdown
+                  - fit_distribution
+                  - daily
+                  - per_job
+                  - upcoming_interviews
+                  - expiring_jobs
+                  - recent_activity
+                properties:
+                  kpis:
+                    type: object
+                  funnel:
+                    type: array
+                    items:
+                      type: object
+                  status_breakdown:
+                    type: object
+                  fit_distribution:
+                    type: object
+                    properties:
+                      good:
+                        type: integer
+                      potential:
+                        type: integer
+                      no_fit:
+                        type: integer
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                  per_job:
+                    type: array
+                    items:
+                      type: object
+                  upcoming_interviews:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/InterviewRecord"
+                  expiring_jobs:
+                    type: array
+                    items:
+                      type: object
+                  recent_activity:
+                    type: array
+                    items:
+                      type: object
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không có vai trò Nhà tuyển dụng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/ai/status:
+    get:
+      tags: [HR & Utilities]
+      operationId: getAiAndDatabaseStatus
+      summary: Kiểm tra trạng thái mô hình AI Service và thống kê số bản ghi của 11 collection (chỉ dành cho HR)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Thông số mô hình AI và số lượng tài liệu trong từng collection MongoDB
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, ai_service, database_stats]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  ai_service:
+                    type: object
+                  database_stats:
+                    type: object
+                    required: [engine, database_name, collections]
+                    properties:
+                      engine:
+                        type: string
+                      database_name:
+                        type: string
+                      collections:
+                        type: object
+                        additionalProperties:
+                          type: integer
+        "401":
+          description: Chưa đăng nhập
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tài khoản không có vai trò Nhà tuyển dụng (role != hr)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi khi kết nối dịch vụ AI hoặc truy vấn cơ sở dữ liệu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/locations/provinces:
+    get:
+      tags: [HR & Utilities]
+      operationId: listProvinces
+      summary: Lấy danh sách tỉnh/thành phố Việt Nam (provinces.open-api.vn -> esgoo.net -> FALLBACK_PROVINCES)
+      security: []
+      responses:
+        "200":
+          description: Danh sách tỉnh/thành đã chuẩn hóa kèm nguồn dữ liệu hiện tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provinces, source]
+                properties:
+                  provinces:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code:
+                          oneOf:
+                            - type: integer
+                            - type: string
+                        name:
+                          type: string
+                        slug:
+                          type: string
+                  source:
+                    type: string
+
+  /api/lookup/tax/{mst}:
+    get:
+      tags: [HR & Utilities]
+      operationId: lookupBusinessByTaxCode
+      summary: Tra cứu thông tin pháp lý doanh nghiệp theo Mã số thuế qua VietQR (trả cả doanh nghiệp ngừng hoạt động)
+      security: []
+      parameters:
+        - name: mst
+          in: path
+          required: true
+          description: Mã số thuế doanh nghiệp (10 chữ số hoặc 13 chữ số đối với chi nhánh)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Thông tin doanh nghiệp đã chuẩn hóa từ dữ liệu Tổng cục Thuế / VietQR
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [company]
+                properties:
+                  company:
+                    $ref: "#/components/schemas/TaxCompany"
+        "400":
+          description: Định dạng mã số thuế không hợp lệ (INVALID_FORMAT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Mã số thuế không tồn tại (NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Lỗi máy chủ nội bộ khi tra cứu MST
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Dịch vụ tra cứu VietQR tạm thời không khả dụng (UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dv_token
+      description: >-
+        Cookie phiên không trạng thái tự ký HMAC-SHA256 (<base64url(payload)>.<base64url(sig)>),
+        thuộc tính HttpOnly, SameSite=Lax, Path=/, Max-Age=604800 (7 ngày), Secure khi NODE_ENV=production.
+
+  headers:
+    SetSessionCookie:
+      description: Cấp mới, gia hạn hoặc xóa cookie phiên dv_token
+      schema:
+        type: string
+
+  schemas:
+    UserRole:
+      type: string
+      enum: [candidate, hr, admin]
+
+    JobStatus:
+      type: string
+      enum: [active, closed, draft, archived]
+
+    ApplicationStatus:
+      type: string
+      enum: [pending, reviewing, interviewing, offered, accepted, rejected, withdrawn]
+
+    FitLabel:
+      type: string
+      enum: [Good Fit, Potential Fit, No Fit]
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: Vui lòng đăng nhập.
+        status:
+          type: string
+          description: Xuất hiện ở một số phản hồi lỗi chẩn đoán (status="error")
+        code:
+          type: string
+          description: Mã lỗi chi tiết cho tra cứu/đăng ký MST (INVALID_FORMAT, NOT_FOUND, INACTIVE, UNAVAILABLE, DUPLICATE_TAX_CODE)
+        conflict:
+          type: boolean
+          description: Cờ true khi lỗi 409 do trùng lịch phỏng vấn của HR
+        retry_after_sec:
+          type: integer
+          description: Số giây còn lại phải chờ trước khi yêu cầu gửi lại mã OTP (HTTP 429)
+
+    SimpleOkMessageResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        message:
+          type: string
+
+    PublicUser:
+      type: object
+      required: [_id, id, email, full_name, role, created_at, updated_at]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        role:
+          $ref: "#/components/schemas/UserRole"
+        avatar_url:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CompanyRecord:
+      type: object
+      required: [_id, id, company_name, name, address, created_at, updated_at]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        hr_user_id:
+          type: integer
+          description: Chỉ có trên bản ghi nội bộ myCompany của HR (bị lược bỏ qua publicCompany)
+        hr_object_id:
+          type: string
+        company_name:
+          type: string
+        name:
+          type: string
+        tax_code:
+          type: string
+          nullable: true
+          description: Bị lược bỏ trên phản hồi công khai publicCompany
+        verified:
+          type: boolean
+        slug:
+          type: string
+        industry:
+          type: string
+          nullable: true
+        company_size:
+          type: string
+          nullable: true
+        logo_url:
+          type: string
+          nullable: true
+        cover_url:
+          type: string
+          nullable: true
+        website:
+          type: string
+          nullable: true
+        address:
+          type: string
+        description:
+          type: string
+          nullable: true
+        benefits:
+          type: array
+          items:
+            type: string
+        social_links:
+          type: object
+          properties:
+            facebook:
+              type: string
+              nullable: true
+            linkedin:
+              type: string
+              nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    TaxCompany:
+      type: object
+      required: [taxCode, name, address, status, isActive]
+      properties:
+        taxCode:
+          type: string
+          example: "0101248141"
+        name:
+          type: string
+        shortName:
+          type: string
+          nullable: true
+        address:
+          type: string
+        status:
+          type: string
+          example: NNT đang hoạt động
+        isActive:
+          type: boolean
+        province:
+          type: string
+          nullable: true
+
+    JobInputPayload:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 3
+        job_category:
+          type: string
+        category_slug:
+          type: string
+          nullable: true
+        location:
+          type: string
+        work_address:
+          type: string
+          nullable: true
+        experience_required:
+          type: string
+        level:
+          type: string
+          nullable: true
+        employment_type:
+          type: string
+        vacancies:
+          type: integer
+          minimum: 1
+          maximum: 500
+        education_required:
+          type: string
+          nullable: true
+        gender_required:
+          type: string
+          nullable: true
+        age_range:
+          type: string
+          nullable: true
+        pay_type:
+          type: string
+          nullable: true
+        urgent:
+          type: boolean
+        tags:
+          type: array
+          maxItems: 8
+          items:
+            type: string
+        description:
+          type: string
+          maxLength: 8000
+        jd_text:
+          type: string
+          maxLength: 8000
+        requirements:
+          type: string
+        benefits:
+          type: string
+          nullable: true
+        required_skills:
+          type: array
+          maxItems: 25
+          items:
+            type: string
+        salary_min:
+          type: number
+          nullable: true
+        salary_max:
+          type: number
+          nullable: true
+        salary_negotiable:
+          type: boolean
+        salary_range:
+          type: string
+          nullable: true
+        deadline:
+          type: string
+          format: date
+        status:
+          $ref: "#/components/schemas/JobStatus"
+
+    JobWithStats:
+      type: object
+      required: [_id, id, slug, company_id, title, location, status]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        slug:
+          type: string
+        company_id:
+          type: integer
+        hr_user_id:
+          type: integer
+        title:
+          type: string
+        job_category:
+          type: string
+        category_slug:
+          type: string
+          nullable: true
+        location:
+          type: string
+        salary_range:
+          type: string
+          nullable: true
+        experience_required:
+          type: string
+          nullable: true
+        employment_type:
+          type: string
+        jd_text:
+          type: string
+        description:
+          type: string
+        requirements:
+          type: string
+        required_skills:
+          type: array
+          items:
+            type: string
+        deadline:
+          type: string
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        jd_hash:
+          type: string
+        view_count:
+          type: integer
+        company:
+          $ref: "#/components/schemas/CompanyRecord"
+        applications_count:
+          type: integer
+        new_count:
+          type: integer
+        interviewing_count:
+          type: integer
+        hired_count:
+          type: integer
+        good_fit_count:
+          type: integer
+        avg_ai_score:
+          type: number
+          nullable: true
+        stale_count:
+          type: integer
+
+    CvProfileRecord:
+      type: object
+      required: [_id, id, user_id, cv_title, file_url, file_name, file_type, extracted_skills]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        user_id:
+          type: integer
+        cv_title:
+          type: string
+        file_path:
+          type: string
+        file_url:
+          type: string
+        file_name:
+          type: string
+        file_type:
+          type: string
+          enum: [pdf, docx]
+        file_size_bytes:
+          type: integer
+        raw_text:
+          type: string
+          nullable: true
+        extracted_skills:
+          type: array
+          items:
+            type: string
+        ocr_required:
+          type: boolean
+        ocr_applied:
+          type: boolean
+        two_column_detected:
+          type: boolean
+        extraction_method:
+          type: string
+        page_count:
+          type: integer
+        processing_time_ms:
+          type: number
+        parse_status:
+          type: string
+          enum: [parsed, needs_review, failed]
+        is_default:
+          type: boolean
+        archived:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CandidateProfileRecord:
+      type: object
+      required: [_id, id, user_id, skills, experiences, educations, total_experience_months, field_sources]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        user_id:
+          type: integer
+        headline:
+          type: string
+          nullable: true
+        date_of_birth:
+          type: string
+          nullable: true
+        gender:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        links:
+          type: object
+        summary:
+          type: string
+          nullable: true
+        skills:
+          type: array
+          items:
+            type: object
+        experiences:
+          type: array
+          items:
+            type: object
+        educations:
+          type: array
+          items:
+            type: object
+        projects:
+          type: array
+          items:
+            type: object
+        certifications:
+          type: array
+          items:
+            type: object
+        languages:
+          type: array
+          items:
+            type: object
+        total_experience_months:
+          type: integer
+        field_sources:
+          type: object
+          additionalProperties:
+            type: string
+        last_synced_cv_id:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AiEvaluationRecord:
+      type: object
+      required:
+        - _id
+        - id
+        - application_id
+        - model_name
+        - model_version
+        - match_score
+        - predicted_label
+        - matched_skills
+        - missing_skills
+        - evaluation_status
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        application_id:
+          type: integer
+        model_name:
+          type: string
+        model_version:
+          type: string
+        match_score:
+          type: number
+        predicted_label:
+          $ref: "#/components/schemas/FitLabel"
+        prob_good:
+          type: number
+        prob_potential:
+          type: number
+        prob_no_fit:
+          type: number
+        probabilities:
+          type: object
+          properties:
+            no_fit:
+              type: number
+            potential_fit:
+              type: number
+            good_fit:
+              type: number
+        matched_skills:
+          type: array
+          items:
+            type: string
+        missing_skills:
+          type: array
+          items:
+            type: string
+        explanation:
+          type: string
+        processed_time_ms:
+          type: number
+        evaluation_status:
+          type: string
+          enum: [completed, pending_evaluation, ocr_required]
+        jd_hash:
+          type: string
+        history:
+          type: array
+          items:
+            type: object
+        created_at:
+          type: string
+          format: date-time
+
+    ApplicationRecord:
+      type: object
+      required: [_id, id, job_id, candidate_id, cv_profile_id, status, applied_at, updated_at]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        job_id:
+          type: integer
+        candidate_id:
+          type: integer
+        cv_profile_id:
+          type: integer
+        cover_letter:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/ApplicationStatus"
+        hr_notes:
+          type: string
+          nullable: true
+        status_history:
+          type: array
+          items:
+            type: object
+        rejection_reason:
+          type: string
+          nullable: true
+        viewed_by_hr_at:
+          type: string
+          format: date-time
+          nullable: true
+        rating:
+          type: integer
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        cv_snapshot:
+          type: object
+          nullable: true
+        applied_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ApplicationView:
+      allOf:
+        - $ref: "#/components/schemas/ApplicationRecord"
+        - type: object
+          properties:
+            job:
+              type: object
+              nullable: true
+            company:
+              type: object
+              nullable: true
+            candidate:
+              allOf:
+                - $ref: "#/components/schemas/PublicUser"
+              nullable: true
+            cv_profile:
+              allOf:
+                - $ref: "#/components/schemas/CvProfileRecord"
+              nullable: true
+            candidate_profile:
+              allOf:
+                - $ref: "#/components/schemas/CandidateProfileRecord"
+              nullable: true
+            ai_evaluation:
+              allOf:
+                - $ref: "#/components/schemas/AiEvaluationRecord"
+              nullable: true
+              description: Luôn bằng null khi trả về cho tài khoản Ứng viên (QT-04)
+            ai_is_stale:
+              type: boolean
+            interviews:
+              type: array
+              items:
+                $ref: "#/components/schemas/InterviewRecord"
+            notes:
+              type: array
+              items:
+                $ref: "#/components/schemas/ApplicationNoteRecord"
+            notes_count:
+              type: integer
+            is_new:
+              type: boolean
+
+    ApplicationNoteRecord:
+      type: object
+      required: [_id, id, application_id, author_id, author_name, content, created_at]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        application_id:
+          type: integer
+        author_id:
+          type: integer
+        author_name:
+          type: string
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    InterviewRecord:
+      type: object
+      required:
+        - _id
+        - id
+        - application_id
+        - job_id
+        - candidate_id
+        - hr_user_id
+        - round
+        - scheduled_at
+        - duration_min
+        - mode
+        - status
+        - candidate_response
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        application_id:
+          type: integer
+        job_id:
+          type: integer
+        candidate_id:
+          type: integer
+        hr_user_id:
+          type: integer
+        round:
+          type: integer
+        scheduled_at:
+          type: string
+          format: date-time
+        duration_min:
+          type: integer
+        mode:
+          type: string
+          enum: [online, offline]
+        location:
+          type: string
+          nullable: true
+        interviewer:
+          type: string
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [scheduled, completed, cancelled, no_show]
+        candidate_response:
+          type: string
+          enum: [pending, accepted, declined, reschedule_requested]
+        candidate_note:
+          type: string
+          nullable: true
+        feedback:
+          type: object
+          nullable: true
+          description: Luôn bằng null khi trả về cho tài khoản Ứng viên
+        job_title:
+          type: string
+        company_name:
+          type: string
+        candidate_name:
+          type: string
+        candidate_email:
+          type: string
+
+    NotificationRecord:
+      type: object
+      required: [_id, id, user_id, type, title, body, read, created_at]
+      properties:
+        _id:
+          type: string
+        id:
+          type: integer
+        user_id:
+          type: integer
+        type:
+          type: string
+          enum:
+            - application_new
+            - application_status
+            - application_viewed
+            - application_withdrawn
+            - interview_invite
+            - interview_updated
+            - interview_cancelled
+            - interview_response
+            - password_reset
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: string
+          nullable: true
+        read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    UserContextPayload:
+      type: object
+      required: [user, company, cv_profiles, candidate_profile, applied_job_ids]
+      properties:
+        user:
+          allOf:
+            - $ref: "#/components/schemas/PublicUser"
+          nullable: true
+        company:
+          allOf:
+            - $ref: "#/components/schemas/CompanyRecord"
+          nullable: true
+        cv_profiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/CvProfileRecord"
+        candidate_profile:
+          allOf:
+            - $ref: "#/components/schemas/CandidateProfileRecord"
+          nullable: true
+        applied_job_ids:
+          type: array
+          items:
+            type: integer
+
+    AuthSessionMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/SimpleOkMessageResponse"
+        - $ref: "#/components/schemas/UserContextPayload"
+
+    BulkDryRunResponse:
+      type: object
+      required:
+        - dryRun
+        - total_matched
+        - protected_count
+        - already_rejected_count
+        - real_email_count
+        - demo_email_count
+        - smtp_configured
+        - items
+      properties:
+        dryRun:
+          type: boolean
+          enum: [true]
+        total_matched:
+          type: integer
+        protected_count:
+          type: integer
+        already_rejected_count:
+          type: integer
+        real_email_count:
+          type: integer
+        demo_email_count:
+          type: integer
+        smtp_configured:
+          type: boolean
+        items:
+          type: array
+          items:
+            type: object
+
+    BulkExecuteResponse:
+      type: object
+      required:
+        - status
+        - message
+        - updated
+        - skipped
+        - notifications_sent
+        - emails_sent
+        - emails_skipped_demo
+        - emails_failed
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        message:
+          type: string
+        updated:
+          type: array
+          items:
+            type: integer
+        skipped:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                oneOf:
+                  - type: integer
+                  - type: string
+              reason:
+                type: string
+        notifications_sent:
+          type: integer
+        emails_sent:
+          type: integer
+        emails_skipped_demo:
+          type: integer
+        emails_failed:
+          type: integer

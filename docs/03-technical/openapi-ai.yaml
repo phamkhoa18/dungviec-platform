@@ -1,0 +1,633 @@
+openapi: 3.0.3
+info:
+  title: Đúng Việc — Python AI Microservice API
+  version: 2.0.0
+  description: >-
+    Đặc tả OpenAPI 3.0.3 cho dịch vụ AI Python tách riêng (ai-service/main.py, mặc định lắng nghe
+    tại http://127.0.0.1:8008). Dịch vụ chạy trên FastAPI + Uvicorn (tự động hạ cấp về
+    ThreadingHTTPServer chuẩn nếu thiếu gói fastapi/uvicorn) và có cầu nối dòng lệnh tương đương
+    ai-service/cli.py qua JSON stdin/stdout. Đối chiếu mã nguồn ngày 28/12/2026 (HEAD 1bdf299).
+servers:
+  - url: http://127.0.0.1:8008
+    description: Máy chủ Python AI Microservice cục bộ (AI_SERVICE_HOST / AI_SERVICE_PORT)
+tags:
+  - name: Health & Metadata
+    description: Kiểm tra trạng thái nạp trọng số mô hình và thông số thực nghiệm BAAI/bge-m3
+  - name: CV Parsing
+    description: Đọc tệp CV (.pdf / .docx), khôi phục bố cục 2 cột, OCR song ngữ vie+eng và trích xuất kỹ năng
+  - name: CV-JD Fit Scoring
+    description: Chấm điểm độ phù hợp CV - JD song ngữ Việt - Anh bằng BAAI/bge-m3 Hybrid (đơn lẻ và theo lô)
+
+paths:
+  /api/v1/health:
+    get:
+      tags:
+        - Health & Metadata
+      operationId: getHealth
+      summary: Kiểm tra trạng thái hoạt động của AI Engine và checkpoint mô hình
+      description: >-
+        Trả về trạng thái dịch vụ và thông tin runtime của bộ chấm điểm BGEM3CVJDScorer
+        (thiết bị cuda/mps/cpu, trạng thái nạp bge_m3_hybrid_head.pt). Trên chế độ hạ cấp
+        ThreadingHTTPServer, các đường dẫn / và /health cũng ánh xạ về cùng hàm xử lý này.
+        Tương ứng với hành động CLI action="health" (mặc định khi stdin rỗng).
+      responses:
+        "200":
+          description: Dịch vụ AI đang hoạt động bình thường
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/v1/model-info:
+    get:
+      tags:
+        - Health & Metadata
+      operationId: getModelInfo
+      summary: Lấy thông số thực nghiệm và cấu hình runtime của mô hình BAAI/bge-m3 Hybrid
+      description: >-
+        Trả về siêu dữ liệu huấn luyện/kiểm thử (MODEL_EXPERIMENT_METADATA trong config.py)
+        kèm trạng thái nạp trọng số thực tế tại thời điểm chạy. Được ứng dụng Web gọi qua
+        GET /api/ai/status (chỉ vai trò HR) với HTTP timeout 2,5 giây; tương ứng với lệnh CLI
+        action="model-info".
+      responses:
+        "200":
+          description: Thông tin thực nghiệm và trạng thái runtime của mô hình
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelInfoResponse"
+
+  /api/v1/parse-cv:
+    post:
+      tags:
+        - CV Parsing
+      operationId: parseCv
+      summary: Đọc tệp CV (.pdf / .docx) và trích xuất danh mục kỹ năng chuyên môn
+      description: >-
+        Nhận tệp CV dưới dạng chuỗi Base64 (hoặc văn bản thuần raw_text), kiểm tra quy tắc QT-01
+        (chỉ nhận .pdf hoặc .docx, kích thước > 0 byte và <= 5,0 MB), đọc văn bản theo đúng thứ tự
+        cột bằng PyMuPDF / python-docx, tự động chạy OCR song ngữ (Tesseract vie+eng + OpenCV,
+        dự phòng RapidOCR ONNX) trên các trang PDF quét ảnh, và đối chiếu từ điển 182 kỹ năng
+        (skills_taxonomy.json). Tương ứng với lệnh CLI action="parse-cv".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ParseCVRequest"
+      responses:
+        "200":
+          description: Đọc văn bản CV và trích xuất kỹ năng thành công
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseCVResponse"
+        "400":
+          description: Vi phạm quy tắc QT-01 (sai định dạng, tệp rỗng, vượt 5 MB, Base64/tệp hỏng hoặc thiếu dữ liệu đầu vào)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiErrorResponse"
+        "500":
+          description: Lỗi nội bộ trong quá trình phân tích tệp CV
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiErrorResponse"
+
+  /api/v1/evaluate-fit:
+    post:
+      tags:
+        - CV-JD Fit Scoring
+      operationId: evaluateFit
+      summary: Chấm điểm mức độ phù hợp giữa một hồ sơ CV và bản mô tả công việc (JD)
+      description: >-
+        Đối sánh kỹ năng 3 tầng (từ điển + từ đồng nghĩa -> cụm từ cốt lõi -> tương đồng ngữ nghĩa mở
+        bằng vector BAAI/bge-m3), mã hóa ngữ cảnh dài 1024 + 1024 = 2048 tokens thành vector 2048 chiều,
+        kết hợp 18 đặc trưng cấu trúc qua đầu mạng bge_m3_hybrid_head.pt (2,10 triệu tham số, T=3,2)
+        và hòa trộn 22% mạng nơ-ron + 78% luật cấu trúc để xuất điểm match_score (0..100), nhãn phân loại
+        và nhận xét giải thích tiếng Việt. Tương ứng với lệnh CLI action="evaluate-fit".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluateFitRequest"
+      responses:
+        "200":
+          description: Kết quả chấm điểm độ phù hợp CV - JD
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluateFitResponse"
+        "400":
+          description: Dữ liệu đầu vào không hợp lệ (ValueError)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiErrorResponse"
+        "500":
+          description: Lỗi nội bộ khi suy luận mô hình chấm điểm
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiErrorResponse"
+
+  /api/v1/evaluate-fit-batch:
+    post:
+      tags:
+        - CV-JD Fit Scoring
+      operationId: evaluateFitBatch
+      summary: Chấm điểm độ phù hợp theo lô cho tối đa 50 hồ sơ CV trên cùng một JD
+      description: >-
+        Chấm điểm hàng loạt từ 1 đến 50 hồ sơ CV đối chiếu với cùng một bản mô tả công việc (JD),
+        tái sử dụng vector biểu diễn JD thông qua bộ nhớ đệm trong tiến trình (_emb_cache tối đa
+        256 mục). Tương ứng với lệnh CLI action="evaluate-fit-batch".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluateFitBatchRequest"
+      responses:
+        "200":
+          description: Danh sách kết quả chấm điểm theo từng mã hồ sơ trong lô
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluateFitBatchResponse"
+        "400":
+          description: Danh sách items rỗng hoặc vượt quá giới hạn 50 hồ sơ mỗi lô
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiErrorResponse"
+        "500":
+          description: Lỗi nội bộ khi chấm điểm AI theo lô
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiErrorResponse"
+
+components:
+  schemas:
+    ModelRuntimeStatus:
+      type: object
+      required:
+        - model_name
+        - checkpoint_directory
+        - checkpoint_files_found
+        - loaded_pytorch_checkpoint
+        - checkpoint_mode
+        - device
+        - status_message
+        - max_cv_tokens
+        - max_jd_tokens
+        - max_total_tokens
+      properties:
+        model_name:
+          type: string
+          example: BAAI/bge-m3
+        checkpoint_directory:
+          type: string
+          example: /app/ai-service/models/best_cvjd_model
+        checkpoint_files_found:
+          type: boolean
+          example: true
+        loaded_pytorch_checkpoint:
+          type: boolean
+          example: true
+        checkpoint_mode:
+          type: string
+          example: bge_m3_hybrid_head
+        device:
+          type: string
+          enum: [cuda, mps, cpu]
+          example: mps
+        status_message:
+          type: string
+          example: Đã nạp trọng số bge_m3_hybrid_head.pt thành công.
+        max_cv_tokens:
+          type: integer
+          example: 1024
+        max_jd_tokens:
+          type: integer
+          example: 1024
+        max_total_tokens:
+          type: integer
+          example: 2048
+
+    ModelExperimentMetadata:
+      type: object
+      required:
+        - model_name
+        - model_version
+        - architecture
+        - paper_reference
+        - repository
+        - supported_languages
+        - dataset
+        - max_cv_tokens
+        - max_jd_tokens
+        - score_formula
+        - test_metrics
+      properties:
+        model_name:
+          type: string
+          example: BAAI/bge-m3
+        model_version:
+          type: string
+          example: bge-m3-hybrid-bilingual-v2 (epoch-14-val-f1-0.7804)
+        architecture:
+          type: string
+          example: BAAI/bge-m3 Multi-Lingual Full-Context Backbone + Gated Hybrid Classifier Head
+        paper_reference:
+          type: string
+        repository:
+          type: string
+          format: uri
+        supported_languages:
+          type: array
+          items:
+            type: string
+        dataset:
+          type: string
+        max_cv_tokens:
+          type: integer
+          example: 1024
+        max_jd_tokens:
+          type: integer
+          example: 1024
+        score_formula:
+          type: string
+          example: S = 100 * (P(Good Fit) + 0.5 * P(Potential Fit))
+        test_metrics:
+          type: object
+          properties:
+            accuracy_pct:
+              type: number
+              example: 72.71
+            balanced_accuracy_pct:
+              type: number
+              example: 72.2
+            macro_f1:
+              type: number
+              example: 0.722
+            weighted_f1:
+              type: number
+              example: 0.7271
+            f1_no_fit:
+              type: number
+              example: 0.7619
+            f1_potential_fit:
+              type: number
+              example: 0.7075
+            f1_good_fit:
+              type: number
+              example: 0.6968
+            ndcg_at_5:
+              type: number
+              example: 0.9192
+            ndcg_at_10:
+              type: number
+              example: 0.9302
+            recall_at_5:
+              type: number
+              example: 0.8905
+            test_100_stratified_accuracy_pct:
+              type: number
+              example: 77.0
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - model
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          example: ok
+        service:
+          type: string
+          example: Đúng Việc — Python AI Engine (CV Parser & BAAI/bge-m3 Bilingual Hybrid Matcher)
+        model:
+          $ref: "#/components/schemas/ModelRuntimeStatus"
+
+    ModelInfoResponse:
+      type: object
+      required:
+        - status
+        - experiment
+        - runtime
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          example: ok
+        experiment:
+          $ref: "#/components/schemas/ModelExperimentMetadata"
+        runtime:
+          $ref: "#/components/schemas/ModelRuntimeStatus"
+
+    ParseCVRequest:
+      type: object
+      required:
+        - file_name
+      properties:
+        file_name:
+          type: string
+          description: Tên tệp CV gốc (phải có phần mở rộng .pdf hoặc .docx khi gửi file_base64)
+          example: Nguyen_Minh_Anh_Backend_CV.pdf
+        file_base64:
+          type: string
+          format: byte
+          nullable: true
+          description: Chuỗi Base64 của tệp nhị phân PDF hoặc DOCX (> 0 byte và <= 5,0 MB theo QT-01)
+        raw_text:
+          type: string
+          nullable: true
+          description: Văn bản CV thuần gửi trực tiếp khi không đính kèm file_base64
+
+    ParseCVResponse:
+      type: object
+      required:
+        - status
+        - file_name
+        - file_type
+        - file_size_bytes
+        - raw_text
+        - ocr_required
+        - ocr_applied
+        - two_column_detected
+        - extraction_method
+        - page_count
+        - processing_time_ms
+        - extracted_skills
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          example: ok
+        file_name:
+          type: string
+          example: Nguyen_Minh_Anh_Backend_CV.pdf
+        file_type:
+          type: string
+          enum: [pdf, docx]
+          example: pdf
+        file_size_bytes:
+          type: integer
+          minimum: 0
+          example: 245120
+        raw_text:
+          type: string
+          description: Toàn bộ văn bản thuần đã khôi phục thứ tự cột và chuẩn hóa Unicode NFC
+        ocr_required:
+          type: boolean
+          description: Cờ cảnh báo true khi tổng văn bản trích xuất được dưới 30 ký tự
+          example: false
+        ocr_applied:
+          type: boolean
+          description: Ghi nhận đã kích hoạt nhánh OCR (Tesseract vie+eng hoặc RapidOCR) trên ít nhất 1 trang
+          example: false
+        two_column_detected:
+          type: boolean
+          description: Ghi nhận phát hiện và sắp xếp lại bố cục 2 cột (hoặc bảng trong DOCX)
+          example: true
+        extraction_method:
+          type: string
+          enum:
+            - pymupdf_digital
+            - pymupdf_layout_2col
+            - tesseract_ocr_vie_eng
+            - pymupdf_2col_plus_tesseract_ocr
+            - docx_structured
+            - raw_text_input
+          example: pymupdf_layout_2col
+        page_count:
+          type: integer
+          minimum: 1
+          example: 2
+        processing_time_ms:
+          type: number
+          example: 84.5
+        extracted_skills:
+          type: array
+          description: Danh sách kỹ năng chuyên môn (hard skills) nhận diện từ từ điển 182 kỹ năng
+          items:
+            type: string
+          example: [Python, FastAPI, MongoDB, Docker]
+
+    EvaluateFitRequest:
+      type: object
+      required:
+        - cv_text
+        - jd_text
+      properties:
+        cv_text:
+          type: string
+          description: Văn bản thuần trích xuất từ bản chụp CV (cv_snapshot.raw_text) hoặc cv_profiles
+        jd_text:
+          type: string
+          description: Toàn văn mô tả vị trí tuyển dụng (ghép tiêu đề, mô tả và yêu cầu công việc)
+        required_skills:
+          type: array
+          nullable: true
+          description: Danh sách kỹ năng bắt buộc do HR khai báo trên tin tuyển dụng (nếu rỗng sẽ tự trích từ jd_text)
+          items:
+            type: string
+          example: [TypeScript, Next.js, MongoDB, Docker]
+
+    AiFitEvaluation:
+      type: object
+      required:
+        - model_name
+        - model_version
+        - loaded_pytorch_checkpoint
+        - match_score
+        - predicted_label
+        - prob_good
+        - prob_potential
+        - prob_no_fit
+        - probabilities
+        - matched_skills
+        - missing_skills
+        - extracted_cv_skills
+        - cv_tokens_used
+        - jd_tokens_used
+        - processed_time_ms
+        - explanation
+      properties:
+        model_name:
+          type: string
+          example: AI Đúng Việc
+        model_version:
+          type: string
+          example: bge-m3-hybrid-bilingual-v2 (epoch-14-val-f1-0.7804)
+        loaded_pytorch_checkpoint:
+          type: boolean
+          example: true
+        match_score:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Điểm độ phù hợp tổng hợp S trên thang 0..100
+          example: 78.4
+        predicted_label:
+          type: string
+          enum: [Good Fit, Potential Fit, No Fit]
+          example: Good Fit
+        prob_good:
+          type: number
+          minimum: 0
+          maximum: 1
+          example: 0.652
+        prob_potential:
+          type: number
+          minimum: 0
+          maximum: 1
+          example: 0.264
+        prob_no_fit:
+          type: number
+          minimum: 0
+          maximum: 1
+          example: 0.084
+        probabilities:
+          type: object
+          required:
+            - no_fit
+            - potential_fit
+            - good_fit
+          properties:
+            no_fit:
+              type: number
+              example: 0.084
+            potential_fit:
+              type: number
+              example: 0.264
+            good_fit:
+              type: number
+              example: 0.652
+        matched_skills:
+          type: array
+          items:
+            type: string
+          example: [TypeScript, Next.js, MongoDB]
+        missing_skills:
+          type: array
+          items:
+            type: string
+          example: [Docker]
+        extracted_cv_skills:
+          type: array
+          items:
+            type: string
+          example: [TypeScript, Next.js, React, MongoDB, Git]
+        cv_tokens_used:
+          type: integer
+          example: 412
+        jd_tokens_used:
+          type: integer
+          example: 265
+        processed_time_ms:
+          type: number
+          example: 142.8
+        explanation:
+          type: string
+          description: Nhận xét giải thích tiếng Việt tổng hợp mức khớp kỹ năng và số năm kinh nghiệm
+
+    EvaluateFitResponse:
+      type: object
+      required:
+        - status
+        - evaluation
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          example: ok
+        evaluation:
+          $ref: "#/components/schemas/AiFitEvaluation"
+
+    EvaluateFitBatchItem:
+      type: object
+      required:
+        - id
+        - cv_text
+      properties:
+        id:
+          oneOf:
+            - type: integer
+            - type: string
+          description: Định danh đơn ứng tuyển hoặc hồ sơ CV trong lô
+          example: 101
+        cv_text:
+          type: string
+          description: Văn bản thuần của hồ sơ CV cần chấm
+
+    EvaluateFitBatchRequest:
+      type: object
+      required:
+        - jd_text
+        - items
+      properties:
+        jd_text:
+          type: string
+          description: Nội dung mô tả công việc dùng chung cho toàn bộ lô
+        required_skills:
+          type: array
+          nullable: true
+          items:
+            type: string
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Danh sách từ 1 đến tối đa 50 hồ sơ CV cần chấm điểm
+          items:
+            $ref: "#/components/schemas/EvaluateFitBatchItem"
+
+    EvaluateFitBatchResultItem:
+      type: object
+      required:
+        - id
+        - evaluation
+      properties:
+        id:
+          oneOf:
+            - type: integer
+            - type: string
+          example: 101
+        evaluation:
+          $ref: "#/components/schemas/AiFitEvaluation"
+
+    EvaluateFitBatchResponse:
+      type: object
+      required:
+        - status
+        - results
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          example: ok
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvaluateFitBatchResultItem"
+
+    AiErrorResponse:
+      type: object
+      description: Cấu trúc phản hồi lỗi HTTP 400 / 500 trên FastAPI (hoặc kèm status="error" trên ThreadingHTTPServer)
+      required:
+        - detail
+      properties:
+        status:
+          type: string
+          enum: [error]
+          description: Xuất hiện khi chạy ở chế độ hạ cấp ThreadingHTTPServer hoặc CLI
+        detail:
+          type: string
+          example: "QT-01: Định dạng tệp '.png' không được hỗ trợ. Chỉ chấp nhận .pdf hoặc .docx."
