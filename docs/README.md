@@ -80,6 +80,7 @@ Khi mới tiếp cận kho mã, nên đọc theo thứ tự sau:
 | [deployment.md](05-process/deployment.md) | Cấu hình chạy cục bộ, tự động seed/di trú dữ liệu và các điểm kiểm tra sức khỏe hệ thống. |
 | [workflow.md](05-process/workflow.md) | Quy trình làm việc với Git và các bước kiểm tra trước khi bàn giao. |
 | [task-assignment.md](05-process/task-assignment.md) | Bảng phân công cá nhân (`100%` khối lượng) và đối chứng 6 hạng mục bàn giao kèm link mã nguồn, commit, tính năng live (`Bước 2` & `TC2.2`). |
+| [references-and-originality.md](05-process/references-and-originality.md) | Quy trình & kết quả tiền kiểm trùng lặp (`1,12% <= 20%`), đối soát giấy phép nguồn mở (`Bước 6.4`) và 16 tài liệu tham khảo chuẩn IEEE đánh dấu rõ 13 tài liệu ngoại ngữ (`TC4`). |
 | [ai-usage-log.md](05-process/ai-usage-log.md) | Nhật ký 13 lượt sử dụng công cụ AI có prompt gốc và mã phiên đối chứng. |
 
 ## 06-meeting-notes
