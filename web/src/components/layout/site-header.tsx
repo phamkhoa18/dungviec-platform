@@ -1,7 +1,8 @@
 "use client";
 
+import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   BadgeCheck,
   CalendarClock,
@@ -11,6 +12,7 @@ import {
   Building2,
   FileCheck2,
   FileText,
+  IdCard,
   KeyRound,
   LogOut,
   Settings,
@@ -53,9 +55,10 @@ const hrNav = [
 ];
 
 const candidateMenu = [
+  { href: "/ung-vien/tai-khoan?tab=info", label: "Hồ sơ cá nhân", icon: IdCard },
   { href: "/ung-vien/tai-khoan?tab=cv", label: "CV của tôi", icon: FileText },
-  { href: "/ung-vien/tai-khoan?tab=applications", label: "Đơn ứng tuyển", icon: FileCheck2 },
-  { href: "/ung-vien/tai-khoan?tab=profile", label: "Hồ sơ cá nhân", icon: Settings },
+  { href: "/ung-vien/tai-khoan?tab=applications", label: "Việc làm đã ứng tuyển", icon: FileCheck2 },
+  { href: "/ung-vien/tai-khoan?tab=profile", label: "Cài đặt tài khoản", icon: Settings },
 ];
 
 const hrMenu = [
@@ -66,14 +69,31 @@ const hrMenu = [
   { href: "/nha-tuyen-dung/cong-ty", label: "Thông tin công ty", icon: Building2 },
 ];
 
-function isActive(pathname: string, href: string) {
-  const path = href.split("?")[0];
-  return path === "/" ? pathname === "/" : pathname.startsWith(path);
+function isActive(pathname: string, href: string, currentTab?: string | null) {
+  const [path, query] = href.split("?");
+  if (path === "/") return pathname === "/";
+  if (!pathname.startsWith(path)) return false;
+  if (query) {
+    const targetTab = new URLSearchParams(query).get("tab");
+    if (targetTab) {
+      const effectiveTab = currentTab || "info";
+      return effectiveTab === targetTab;
+    }
+  }
+  return true;
 }
 
-export function SiteHeader({ transparent }: { transparent?: boolean }) {
+function SiteHeaderInner({
+  transparent,
+  useTabFromUrl,
+}: {
+  transparent?: boolean;
+  useTabFromUrl: boolean;
+}) {
   const pathname = usePathname();
-  const { user, company, cvProfiles, logout } = useAuth();
+  const searchParams = useSearchParams();
+  const currentTab = useTabFromUrl ? searchParams.get("tab") : null;
+  const { user, company, cvProfiles, isLoading, logout } = useAuth();
   const t = transparent;
 
   const navItems = !user ? guestNav : user.role === "hr" ? hrNav : candidateNav;
@@ -97,7 +117,7 @@ export function SiteHeader({ transparent }: { transparent?: boolean }) {
 
             <nav className="hidden items-center gap-6 whitespace-nowrap md:flex">
               {navItems.map((n) => {
-                const active = isActive(pathname, n.href);
+                const active = isActive(pathname, n.href, currentTab);
                 return (
                   <Link
                     key={n.href}
@@ -120,7 +140,12 @@ export function SiteHeader({ transparent }: { transparent?: boolean }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap sm:gap-2">
-            {user ? (
+            {isLoading ? (
+              <div
+                aria-hidden="true"
+                className="h-9 w-28 animate-pulse rounded-full bg-black/[0.06]"
+              />
+            ) : user ? (
               <>
                 <NotificationBell light={t} />
                 <DropdownMenu>
@@ -237,7 +262,7 @@ export function SiteHeader({ transparent }: { transparent?: boolean }) {
                     {/* Danh sách điều hướng gọn 1 dòng */}
                     <div className="space-y-0.5 p-1.5">
                       {menuItems.map((m) => {
-                        const active = isActive(pathname, m.href);
+                        const active = isActive(pathname, m.href, currentTab);
                         return (
                           <DropdownMenuItem
                             key={m.href}
@@ -324,7 +349,7 @@ export function SiteHeader({ transparent }: { transparent?: boolean }) {
         className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-center justify-around border-t border-[#EBEBEB] bg-white/95 px-1 shadow-[0_-2px_10px_rgba(0,0,0,0.05)] backdrop-blur-md md:hidden"
       >
         {navItems.map((item) => {
-          const active = isActive(pathname, item.href);
+          const active = isActive(pathname, item.href, currentTab);
           const Icon = item.icon;
           return (
             <Link
@@ -332,7 +357,7 @@ export function SiteHeader({ transparent }: { transparent?: boolean }) {
               href={item.href}
               className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] transition-colors ${
                 active
-                  ? "font-bold text-[#2563eb]"
+                  ? "font-semibold text-[#2563eb]"
                   : "font-medium text-[#666666] hover:text-[#2563eb]"
               }`}
             >
@@ -343,5 +368,23 @@ export function SiteHeader({ transparent }: { transparent?: boolean }) {
         })}
       </nav>
     </>
+  );
+}
+
+export function SiteHeader({ transparent }: { transparent?: boolean }) {
+  return (
+    <Suspense
+      fallback={
+        <header
+          className={
+            transparent
+              ? "relative z-30 h-14 bg-transparent"
+              : "sticky top-0 z-40 h-14 border-b border-[#EBEBEB] bg-white"
+          }
+        />
+      }
+    >
+      <SiteHeaderInner transparent={transparent} useTabFromUrl />
+    </Suspense>
   );
 }

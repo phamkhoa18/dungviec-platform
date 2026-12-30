@@ -44,8 +44,25 @@ import type {
 
 const DB_DIR = path.resolve(process.cwd(), "..", "database");
 const SEED_JSON_FILE = path.join(DB_DIR, "mongodb_collections.json");
-const SESSION_SECRET =
-  process.env.JWT_SECRET || "dungviec_tlcn_24810114_secret_key_2026";
+/**
+ * Khóa ký phiên đăng nhập và băm OTP. Bắt buộc cấu hình JWT_SECRET ở môi trường production;
+ * ở môi trường phát triển nếu thiếu thì sinh khóa ngẫu nhiên theo tiến trình (phiên cũ sẽ mất khi khởi động lại).
+ */
+let cachedSessionSecret: string | null = null;
+function getSessionSecret(): string {
+  if (cachedSessionSecret) return cachedSessionSecret;
+  const fromEnv = process.env.JWT_SECRET?.trim();
+  if (fromEnv && fromEnv.length >= 16) {
+    cachedSessionSecret = fromEnv;
+    return fromEnv;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Thiếu biến môi trường JWT_SECRET (tối thiểu 16 ký tự).");
+  }
+  console.warn("[auth] JWT_SECRET chưa được cấu hình; dùng khóa ngẫu nhiên tạm thời cho môi trường phát triển.");
+  cachedSessionSecret = crypto.randomBytes(32).toString("hex");
+  return cachedSessionSecret;
+}
 
 export { MONGODB_DB_NAME, MONGODB_URI };
 
@@ -72,7 +89,7 @@ export function verifyPassword(plainPassword: string, storedHash: string): boole
 /** Băm một chiều bằng HMAC-SHA256 cho OTP/token xác minh (dùng timingSafeEqual khi đối chiếu). */
 export function hashVerificationSecret(value: string, scope = ""): string {
   return crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", getSessionSecret())
     .update(`${scope}:${value}`)
     .digest("hex");
 }
@@ -108,7 +125,7 @@ export function signSessionToken(payload: Omit<SessionPayload, "exp">): string {
     "base64url"
   );
   const sig = crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", getSessionSecret())
     .update(dataB64)
     .digest("base64url");
   return `${dataB64}.${sig}`;
@@ -119,10 +136,17 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
   const [dataB64, sig] = token.split(".");
   if (!dataB64 || !sig) return null;
   const expectedSig = crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", getSessionSecret())
     .update(dataB64)
-    .digest("base64url");
-  if (expectedSig !== sig) return null;
+    .digest();
+  const givenSig = Buffer.from(sig, "base64url");
+  // So sánh thời gian hằng để tránh tấn công dò chữ ký theo thời gian phản hồi
+  if (
+    givenSig.length !== expectedSig.length ||
+    !crypto.timingSafeEqual(givenSig, expectedSig)
+  ) {
+    return null;
+  }
   try {
     const parsed = JSON.parse(
       Buffer.from(dataB64, "base64url").toString("utf-8")

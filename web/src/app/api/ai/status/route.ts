@@ -1,8 +1,24 @@
 import { NextResponse } from "next/server";
 import { callPythonModelInfo } from "@/lib/db/ai-client";
+import { getSessionUser } from "@/lib/db/server-auth";
 import { MONGODB_DB_NAME, readDb } from "@/lib/db/store";
 
+/**
+ * Trạng thái dịch vụ AI và thống kê số bản ghi trong cơ sở dữ liệu.
+ * Chỉ tài khoản Nhà tuyển dụng đã đăng nhập mới được xem để không lộ thông tin hệ thống.
+ */
 export async function GET() {
+  const sessionCtx = await getSessionUser();
+  if (!sessionCtx) {
+    return NextResponse.json({ error: "Vui lòng đăng nhập." }, { status: 401 });
+  }
+  if (sessionCtx.user.role !== "hr") {
+    return NextResponse.json(
+      { error: "Chức năng chỉ dành cho tài khoản Nhà tuyển dụng." },
+      { status: 403 }
+    );
+  }
+
   try {
     const modelInfo = await callPythonModelInfo();
     const db = await readDb();

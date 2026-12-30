@@ -25,10 +25,12 @@ from config import (
     MAX_TOTAL_TOKENS,
     ID2LABEL,
 )
+from services.cv_structurer import fold, get_taxonomy
 from services.entity_extractor import (
     canonicalize_skill,
     extract_skills_from_text,
     extract_years_of_experience,
+    get_skill_aliases,
 )
 
 
@@ -78,10 +80,123 @@ BILINGUAL_SKILL_MAP: Dict[str, List[str]] = {
 
 _COMPILED_SKILL_PATTERNS: Dict[str, List[re.Pattern]] = {
     canon: [
-        re.compile(r"(?<![a-z0-9À-ỹ])" + re.escape(a.lower()) + r"(?![a-z0-9À-ỹ])")
+        re.compile(r"(?<![a-z0-9À-ỹ])" + re.escape(fold(a.lower())) + r"(?![a-z0-9À-ỹ])")
         for a in aliases
     ]
     for canon, aliases in BILINGUAL_SKILL_MAP.items()
+}
+
+# Ánh xạ tên chuẩn trong skills_taxonomy.json về khóa nhóm của BILINGUAL_SKILL_MAP để tránh đếm trùng
+_TAX_TO_BILINGUAL_CANON: Dict[str, str] = {
+    "python": "python",
+    "fastapi": "fastapi",
+    "django": "django",
+    "flask": "flask",
+    "java": "java",
+    "spring boot": "java",
+    "javascript": "javascript",
+    "typescript": "typescript",
+    "reactjs": "react",
+    "next.js": "nextjs",
+    "vue.js": "vuejs",
+    "angular": "angular",
+    "node.js": "nodejs",
+    "express.js": "nodejs",
+    "nestjs": "nodejs",
+    "c#": "dotnet",
+    "asp.net": "dotnet",
+    "go": "golang",
+    "sql": "sql",
+    "mysql": "sql",
+    "sql server": "sql",
+    "postgresql": "postgresql",
+    "mongodb": "mongodb",
+    "redis": "redis",
+    "docker": "docker",
+    "kubernetes": "kubernetes",
+    "aws": "aws",
+    "google cloud": "cloud_infra",
+    "azure": "cloud_infra",
+    "terraform": "cloud_infra",
+    "linux": "cloud_infra",
+    "ci/cd": "cicd",
+    "git": "git",
+    "restful api": "rest_api",
+    "graphql": "rest_api",
+    "grpc": "rest_api",
+    "postman": "rest_api",
+    "microservices": "microservices",
+    "kafka": "microservices",
+    "rabbitmq": "microservices",
+    "machine learning": "machine_learning",
+    "deep learning": "deep_learning",
+    "pytorch": "deep_learning",
+    "tensorflow": "deep_learning",
+    "nlp": "nlp",
+    "llm / generative ai": "nlp",
+    "data analysis": "data_analysis",
+    "pandas/numpy": "data_analysis",
+    "power bi": "data_analysis",
+    "tableau": "data_analysis",
+    "excel": "data_analysis",
+    "html": "html_css",
+    "css": "html_css",
+    "tailwind css": "html_css",
+    "bootstrap": "html_css",
+    "sass/scss": "html_css",
+    "figma": "ui_ux",
+    "ui/ux design": "ui_ux",
+    "manual testing": "qa_testing",
+    "automation testing": "qa_testing",
+    "agile/scrum": "agile_scrum",
+    "jira": "agile_scrum",
+    "digital marketing": "digital_marketing",
+    "seo": "digital_marketing",
+    "google ads": "digital_marketing",
+    "facebook ads": "digital_marketing",
+    "tiktok ads": "digital_marketing",
+    "content marketing": "digital_marketing",
+    "google analytics": "digital_marketing",
+    "bán hàng": "sales_crm",
+    "tư vấn khách hàng": "sales_crm",
+    "chăm sóc khách hàng": "sales_crm",
+    "crm": "sales_crm",
+    "kế toán": "accounting",
+    "kế toán tổng hợp": "accounting",
+    "kế toán thuế": "accounting",
+    "báo cáo tài chính": "accounting",
+    "kiểm toán": "accounting",
+    "vas/ifrs": "accounting",
+    "misa": "erp_misa",
+    "sap/erp": "erp_misa",
+    "logistics": "logistics",
+    "xuất nhập khẩu": "logistics",
+    "khai báo hải quan": "logistics",
+    "incoterms": "logistics",
+    "quản lý kho": "logistics",
+    "supply chain": "logistics",
+    "autocad": "civil_eng",
+    "revit": "civil_eng",
+    "etabs/sap2000": "civil_eng",
+    "dự toán / bóc khối lượng": "civil_eng",
+    "giám sát thi công": "civil_eng",
+}
+
+_DISCRETE_TAX_CATEGORIES = {
+    "Ngôn ngữ lập trình",
+    "Cơ sở dữ liệu",
+    "Frontend",
+    "Mobile",
+    "Backend",
+    "Cloud",
+    "DevOps / Công cụ",
+    "AI / Dữ liệu",
+}
+
+_SKILL_STOPWORDS = {
+    "ky", "nang", "kinh", "nghiem", "thanh", "thao", "su", "dung",
+    "biet", "co", "ban", "nang", "cao", "lam", "viec", "va", "voi",
+    "trong", "ve", "cac", "skills", "skill", "experience", "knowledge",
 }
 
 REQUIRED_SKILL_SYNONYMS: Dict[str, List[str]] = {
@@ -110,57 +225,123 @@ REQUIRED_SKILL_SYNONYMS: Dict[str, List[str]] = {
 }
 
 
-def _match_single_skill_token(token: str, cv_skills_lower: Dict[str, str], cv_lower_raw: str) -> bool:
+def _folded_core_tokens(text: str) -> List[str]:
+    return [
+        t for t in re.findall(r"[a-z0-9+#\.]{2,}", fold(text or ""))
+        if t not in _SKILL_STOPWORDS
+    ]
+
+
+def _extract_cv_chunks(cv_text: str, max_chunks: int = 28) -> List[str]:
+    raw_parts = re.split(r"[\n\r;•●▪◦]+|(?<=[.!?])\s+", str(cv_text or ""))
+    chunks: List[str] = []
+    seen: Set[str] = set()
+    for part in raw_parts:
+        clean = re.sub(r"\s+", " ", part).strip(" \t-–—*|,")
+        if len(clean) < 8:
+            continue
+        if len(clean) > 220:
+            clean = clean[:220]
+        k = fold(clean)
+        if k in seen:
+            continue
+        seen.add(k)
+        chunks.append(clean)
+        if len(chunks) >= max_chunks:
+            break
+    return chunks
+
+
+def _is_discrete_hard_skill(req: str) -> bool:
+    if "/" in req:
+        parts = [p.strip() for p in re.split(r"\s+/\s+|/", req) if len(p.strip()) >= 2]
+        return bool(parts) and all(_is_discrete_hard_skill(p) for p in parts)
+    entry = get_taxonomy().lookup(req)
+    if not entry or entry.type == "soft":
+        return False
+    return entry.category in _DISCRETE_TAX_CATEGORIES and len(req.strip().split()) <= 2
+
+
+def _match_single_skill_token(
+    token: str,
+    cv_skills_lower: Dict[str, str],
+    cv_lower_raw: str,
+    cv_folded_raw: str = "",
+) -> bool:
     t_l = token.strip().lower()
     if not t_l:
         return False
-    if canonicalize_skill(token).lower() in cv_skills_lower:
+    canon_name = canonicalize_skill(token).lower()
+    if canon_name in cv_skills_lower:
         return True
-    synonyms = REQUIRED_SKILL_SYNONYMS.get(t_l, [t_l])
-    for syn in synonyms:
-        if re.search(r"(?<![a-z0-9À-ỹ])" + re.escape(syn) + r"(?![a-z0-9À-ỹ])", cv_lower_raw):
+    if t_l == "văn phòng" and "tin học văn phòng" in cv_skills_lower:
+        return True
+
+    candidates: List[str] = list(REQUIRED_SKILL_SYNONYMS.get(t_l, [t_l]))
+    for alias in get_skill_aliases(token):
+        if alias not in candidates:
+            candidates.append(alias)
+
+    folded_cv = cv_folded_raw or fold(cv_lower_raw)
+    for syn in candidates:
+        syn_l = syn.strip().lower()
+        if not syn_l:
+            continue
+        if re.search(r"(?<![a-z0-9À-ỹ])" + re.escape(syn_l) + r"(?![a-z0-9À-ỹ])", cv_lower_raw):
+            return True
+        syn_f = fold(syn_l)
+        if len(syn_f) >= 2 and re.search(r"(?<![a-z0-9])" + re.escape(syn_f) + r"(?![a-z0-9])", folded_cv):
             return True
     return False
 
 
-def _skill_matches_cv(req: str, cv_skills_lower: Dict[str, str], cv_lower_raw: str) -> bool:
-    if _match_single_skill_token(req, cv_skills_lower, cv_lower_raw):
+def _skill_matches_cv(
+    req: str,
+    cv_skills_lower: Dict[str, str],
+    cv_lower_raw: str,
+    cv_folded_raw: str = "",
+) -> bool:
+    if _match_single_skill_token(req, cv_skills_lower, cv_lower_raw, cv_folded_raw):
         return True
     if "/" in req:
         # Hỗ trợ các nhãn kỹ năng ghép như "HTML / CSS", "UI/UX / Figma", "Agile/Scrum"
         parts = [p.strip() for p in re.split(r"\s+/\s+", req) if p.strip()]
         if len(parts) == 1:
             parts = [p.strip() for p in req.split("/") if len(p.strip()) >= 2]
-        return any(_match_single_skill_token(p, cv_skills_lower, cv_lower_raw) for p in parts)
+        return any(_match_single_skill_token(p, cv_skills_lower, cv_lower_raw, cv_folded_raw) for p in parts)
     return False
 
 
 def extract_canonical_skills(text: str) -> Set[str]:
-    lower = str(text or "").lower()
+    folded = fold(str(text or "")).lower()
     found: Set[str] = set()
     for canon, patterns in _COMPILED_SKILL_PATTERNS.items():
         for pat in patterns:
-            if pat.search(lower):
+            if pat.search(folded):
                 found.add(canon)
                 break
+    # Bổ sung đầy đủ các kỹ năng cứng còn lại từ bộ 173+ kỹ năng (tránh bỏ sót Flutter, Go, PHP, Tuyển dụng, C&B...)
+    for tax_name in extract_skills_from_text(text, include_soft=False):
+        mapped = _TAX_TO_BILINGUAL_CANON.get(tax_name.lower())
+        found.add(mapped if mapped else fold(tax_name))
     return found
 
 
-def extract_experience_years_bilingual(text: str) -> float:
+def extract_experience_years_bilingual(text: str, default_when_missing: float = 0.0) -> float:
     if not str(text or "").strip():
         return 0.0
-    lower = str(text or "").lower()
+    folded = fold(str(text or "")).lower()
     patterns = [
         r"(\d+(?:[\.,]\d+)?)\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:hands-on\s+)?(?:professional\s+)?experience",
         r"at\s+least\s+(\d+(?:[\.,]\d+)?)\s*\+?\s*(?:years?|yrs?)",
         r"(\d+(?:[\.,]\d+)?)\s*\+?\s*(?:years?|yrs?)\s+experience",
-        r"(\d+(?:[\.,]\d+)?)\s*\+?\s*năm\s+kinh\s+nghiệm",
-        r"tối\s+thiểu\s+(\d+(?:[\.,]\d+)?)\s*\+?\s*năm",
-        r"từ\s+(\d+(?:[\.,]\d+)?)\s*\+?\s*năm\s+kinh\s+nghiệm",
+        r"(\d+(?:[\.,]\d+)?)\s*\+?\s*nam\s+kinh\s+nghiem",
+        r"kinh\s+nghiem\s*:?\s*(\d+(?:[\.,]\d+)?)\s*\+?\s*nam",
+        r"(?:toi\s+thieu|it\s+nhat|tu|tren)\s+(\d+(?:[\.,]\d+)?)\s*\+?\s*nam(?:\s+kinh\s+nghiem)?",
     ]
     vals: List[float] = []
     for p in patterns:
-        for m in re.finditer(p, lower):
+        for m in re.finditer(p, folded):
             try:
                 v = float(m.group(1).replace(",", "."))
                 if 0 < v <= 35:
@@ -172,11 +353,11 @@ def extract_experience_years_bilingual(text: str) -> float:
     fallback = float(extract_years_of_experience(text))
     if fallback > 0:
         return min(fallback, 15.0)
-    if any(k in lower for k in ["senior", "lead", "principal", "trưởng nhóm", "chủ trì"]):
+    if any(k in folded for k in ["senior", "lead", "principal", "truong nhom", "chu tri"]):
         return 4.0
-    if any(k in lower for k in ["junior", "fresher", "intern", "thực tập", "mới tốt nghiệp"]):
-        return 1.0
-    return 2.0
+    if any(k in folded for k in ["junior", "fresher", "intern", "thuc tap", "moi tot nghiep", "sinh vien"]):
+        return 0.5 if default_when_missing == 0.0 else 1.0
+    return float(default_when_missing)
 
 
 class BGEM3CVJDScorer:
@@ -399,6 +580,128 @@ class BGEM3CVJDScorer:
         self._emb_cache[cache_key] = (cls_emb, mean_emb, tok_count)
         return cls_emb, mean_emb, tok_count
 
+    def _encode_batch_bge(self, texts: List[str], max_tokens: int = 128):
+        import torch  # type: ignore
+        import torch.nn.functional as F  # type: ignore
+
+        if not texts:
+            return None, None
+        cache_key = f"batch:{max_tokens}:{hash(tuple(texts))}"
+        if cache_key in self._emb_cache:
+            return self._emb_cache[cache_key]
+
+        encoded = self.tokenizer(
+            [str(t) for t in texts],
+            padding=True,
+            truncation=True,
+            max_length=max_tokens,
+            return_tensors="pt",
+        ).to(self.device)
+        with torch.no_grad():
+            outputs = self.backbone(**encoded)
+            hidden = outputs.last_hidden_state.float()
+            mask = encoded["attention_mask"].unsqueeze(-1).float()
+            cls_mat = F.normalize(hidden[:, 0], p=2, dim=-1).cpu()
+            mean_mat = F.normalize(
+                (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-6),
+                p=2,
+                dim=-1,
+            ).cpu()
+
+        if len(self._emb_cache) > 256:
+            self._emb_cache.clear()
+        self._emb_cache[cache_key] = (cls_mat, mean_mat)
+        return cls_mat, mean_mat
+
+    def _match_jd_skills(
+        self,
+        cv_text: str,
+        jd_skill_list: List[str],
+        cv_all_skills: List[str],
+    ) -> tuple[List[str], List[str], float]:
+        """Khớp kỹ năng JD theo 3 lớp: (1) Từ điển 173+ & đồng nghĩa không dấu, (2) Cụm từ lõi ngoài từ điển, (3) Open-Vocab BGE-M3."""
+        cv_skills_lower = {canonicalize_skill(s).lower(): s for s in cv_all_skills}
+        cv_lower_raw = (cv_text or "").lower()
+        cv_folded_raw = fold(cv_lower_raw)
+
+        matched: List[str] = []
+        missing: List[str] = []
+        open_vocab_pending: List[str] = []
+
+        for req in jd_skill_list:
+            if _skill_matches_cv(req, cv_skills_lower, cv_lower_raw, cv_folded_raw):
+                matched.append(req)
+            elif _is_discrete_hard_skill(req):
+                # Kỹ năng kỹ thuật rời rạc trong taxonomy (vd Ruby, TypeScript) phải khớp tường minh, tránh ghép nhầm họ gần nhau
+                missing.append(req)
+            else:
+                open_vocab_pending.append(req)
+
+        if not open_vocab_pending:
+            return matched, missing, 0.0
+
+        chunks = _extract_cv_chunks(cv_text)
+        chunk_tokens_list = [set(self._tokenize_words(fold(ch))) for ch in chunks]
+        still_pending: List[str] = []
+        partial_fallback: Dict[str, float] = {}
+        partial_credit = 0.0
+
+        # Lớp 2: Khớp cụm từ lõi bất biến thứ tự từ & bỏ dấu trên từng dòng CV
+        for req in open_vocab_pending:
+            core = _folded_core_tokens(req)
+            if not core:
+                missing.append(req)
+                continue
+            matched_core = False
+            best_tok_ratio = 0.0
+            for ch_toks in chunk_tokens_list:
+                hit = sum(1 for t in core if t in ch_toks)
+                ratio = hit / len(core)
+                if ratio > best_tok_ratio:
+                    best_tok_ratio = ratio
+                if (len(core) >= 2 and hit >= 2 and ratio >= 0.67) or (len(core) >= 3 and ratio >= 0.65) or (len(core) == 1 and hit == 1):
+                    matched_core = True
+                    break
+            if matched_core:
+                matched.append(req)
+            else:
+                if best_tok_ratio >= 0.5 and len(core) >= 2:
+                    partial_fallback[req] = 0.45
+                still_pending.append(req)
+
+        if not still_pending or not chunks:
+            for req in still_pending:
+                partial_credit += partial_fallback.get(req, 0.0)
+                missing.append(req)
+            return matched, missing, partial_credit
+
+        # Lớp 3: Open-Vocabulary BGE-M3 so ngữ nghĩa giữa kỹ năng ngoài từ điển và các câu/dòng của CV
+        if self._ensure_backbone_loaded():
+            skill_cls, skill_mean = self._encode_batch_bge(still_pending, max_tokens=64)
+            chunk_cls, chunk_mean = self._encode_batch_bge(chunks, max_tokens=128)
+            if skill_cls is not None and chunk_cls is not None:
+                sim_cls_mat = (skill_cls @ chunk_cls.T).tolist()
+                sim_mean_mat = (skill_mean @ chunk_mean.T).tolist()
+                for idx, req in enumerate(still_pending):
+                    best_sem = max(
+                        0.65 * sim_cls_mat[idx][j] + 0.35 * sim_mean_mat[idx][j]
+                        for j in range(len(chunks))
+                    )
+                    if best_sem >= 0.71:
+                        matched.append(req)
+                    elif best_sem >= 0.60:
+                        partial_credit += max(0.45, partial_fallback.get(req, 0.0))
+                        missing.append(req)
+                    else:
+                        partial_credit += partial_fallback.get(req, 0.0)
+                        missing.append(req)
+                return matched, missing, partial_credit
+
+        for req in still_pending:
+            partial_credit += partial_fallback.get(req, 0.0)
+            missing.append(req)
+        return matched, missing, partial_credit
+
     def _encode_pair_bge(
         self,
         cv_text: str,
@@ -477,12 +780,16 @@ class BGEM3CVJDScorer:
         matched_skills: List[str],
         missing_skills: List[str],
         core_skills: Optional[List[str]] = None,
+        partial_skill_credit: float = 0.0,
+        all_open_vocab: bool = False,
     ) -> Dict[str, Any]:
         import torch  # type: ignore
         import torch.nn.functional as F  # type: ignore
 
         cv_clean = re.sub(r"\s+", " ", str(cv_text or "")).strip().lower()
         jd_clean = re.sub(r"\s+", " ", str(jd_text or "")).strip().lower()
+        cv_folded_clean = fold(cv_clean)
+        jd_folded_clean = fold(jd_clean)
 
         rw = set(re.findall(r"[a-zA-Z0-9À-ỹ+#]{2,}", cv_clean))
         jw = set(re.findall(r"[a-zA-Z0-9À-ỹ+#]{2,}", jd_clean))
@@ -490,23 +797,33 @@ class BGEM3CVJDScorer:
         w_jacc = w_inter / max(1, len(rw | jw))
         w_cov = w_inter / max(1, len(jw))
 
-        # Ước lượng tương đồng lexical (sublinear TF 1-2 gram)
-        cv_toks = self._tokenize_words(cv_clean)
-        jd_toks = self._tokenize_words(jd_clean)
-        c_cv = Counter(cv_toks + [f"{cv_toks[i]}_{cv_toks[i+1]}" for i in range(len(cv_toks) - 1)])
-        c_jd = Counter(jd_toks + [f"{jd_toks[i]}_{jd_toks[i+1]}" for i in range(len(jd_toks) - 1)])
-        common_k = set(c_cv.keys()) & set(c_jd.keys())
-        dot = sum((1.0 + math.log(c_cv[k])) * (1.0 + math.log(c_jd[k])) for k in common_k)
-        norm_cv = math.sqrt(sum((1.0 + math.log(v)) ** 2 for v in c_cv.values())) or 1.0
-        norm_jd = math.sqrt(sum((1.0 + math.log(v)) ** 2 for v in c_jd.values())) or 1.0
-        lex_cos = dot / (norm_cv * norm_jd)
+        rw_f = set(re.findall(r"[a-z0-9+#]{2,}", cv_folded_clean))
+        jw_f = set(re.findall(r"[a-z0-9+#]{2,}", jd_folded_clean))
+        w_cov_f = len(rw_f & jw_f) / max(1, len(jw_f))
+
+        # Ước lượng tương đồng lexical (sublinear TF 1-2 gram, cả bản gốc & bản bỏ dấu cho CV scan OCR)
+        def _sublinear_lex_cos(txt_a: str, txt_b: str) -> float:
+            ta = self._tokenize_words(txt_a)
+            tb = self._tokenize_words(txt_b)
+            ca = Counter(ta + [f"{ta[i]}_{ta[i+1]}" for i in range(len(ta) - 1)])
+            cb = Counter(tb + [f"{tb[i]}_{tb[i+1]}" for i in range(len(tb) - 1)])
+            ck = set(ca.keys()) & set(cb.keys())
+            d = sum((1.0 + math.log(ca[k])) * (1.0 + math.log(cb[k])) for k in ck)
+            na = math.sqrt(sum((1.0 + math.log(v)) ** 2 for v in ca.values())) or 1.0
+            nb = math.sqrt(sum((1.0 + math.log(v)) ** 2 for v in cb.values())) or 1.0
+            return d / (na * nb)
+
+        lex_cos = _sublinear_lex_cos(cv_clean, jd_clean)
+        lex_cos_eff = max(lex_cos, 0.96 * _sublinear_lex_cos(cv_folded_clean, jd_folded_clean))
+        w_cov_eff = max(w_cov, 0.96 * w_cov_f)
 
         r_sk = extract_canonical_skills(cv_text)
         j_sk = extract_canonical_skills(jd_text)
         inter_sk = len(r_sk & j_sk)
         union_sk = len(r_sk | j_sk)
         total_req = len(matched_skills) + len(missing_skills)
-        req_cov = len(matched_skills) / total_req if total_req > 0 else None
+        eff_matched_count = len(matched_skills) + 0.45 * partial_skill_credit
+        req_cov = min(1.0, eff_matched_count / total_req) if total_req > 0 else None
 
         if len(j_sk) > 0:
             canon_cov = inter_sk / max(1, len(j_sk))
@@ -515,19 +832,30 @@ class BGEM3CVJDScorer:
             jacc_sk = max(inter_sk / max(1, union_sk), 0.55 * cov_jd)
             inter_sk = max(inter_sk, len(matched_skills))
         else:
-            cov_jd = req_cov if req_cov is not None else lex_cos
+            cov_jd = req_cov if req_cov is not None else lex_cos_eff
             miss_jd = 1.0 - cov_jd
             jacc_sk = cov_jd
             inter_sk = len(matched_skills)
 
-        r_exp = extract_experience_years_bilingual(cv_text)
-        j_exp = extract_experience_years_bilingual(jd_text)
-        exp_diff = (r_exp - j_exp) / 5.0
-        exp_ratio = min(2.0, r_exp / max(1.0, j_exp))
-        exp_suff = 1.0 if r_exp >= j_exp else 0.0
+        # Tham số đưa vào đầu mạng .pt giữ nguyên fallback mặc định 2.0 giống lúc train để không lệch struct_mean/std
+        r_exp_pt = extract_experience_years_bilingual(cv_text, default_when_missing=2.0)
+        j_exp_pt = extract_experience_years_bilingual(jd_text, default_when_missing=2.0)
+        exp_diff = (r_exp_pt - j_exp_pt) / 5.0
+        exp_ratio = min(2.0, r_exp_pt / max(1.0, j_exp_pt))
+        exp_suff = 1.0 if r_exp_pt >= j_exp_pt else 0.0
+
+        # Giá trị kinh nghiệm thực tế phục vụ tầng quyết định (không gán nhầm 2.0 năm cho fresher/JD không đòi KN)
+        r_exp_real = extract_experience_years_bilingual(cv_text, default_when_missing=0.0)
+        j_exp_real = extract_experience_years_bilingual(jd_text, default_when_missing=0.0)
+        if j_exp_real <= 0.0:
+            exp_factor = 1.0
+        else:
+            exp_suff_real = 1.0 if r_exp_real >= j_exp_real else 0.0
+            exp_ratio_real = min(2.0, r_exp_real / max(1.0, j_exp_real))
+            exp_factor = 0.65 * exp_suff_real + 0.35 * min(1.0, exp_ratio_real)
 
         cv_vec, jd_vec, sim_cls, sim_mean, sim_c1, sim_c2, cv_tok_len, jd_tok_len = self._encode_pair_bge(
-            cv_text, jd_text, cov_jd, jacc_sk, lex_cos, exp_suff, exp_ratio
+            cv_text, jd_text, cov_jd, jacc_sk, lex_cos_eff, exp_suff, exp_ratio
         )
 
         z_cls = (sim_cls - 0.6227) / 0.1006
@@ -574,30 +902,35 @@ class BGEM3CVJDScorer:
 
         # Tín hiệu cấu trúc - ngữ nghĩa liên tục kết hợp đầu ra mạng nơ-ron Hybrid Head
         eff_req = req_cov if req_cov is not None else cov_jd
-        exp_factor = 0.65 * exp_suff + 0.35 * min(1.0, exp_ratio)
+        bge_doc_rel = max(0.0, min(1.0, (sim_cls - 0.45) / 0.36))
+        text_sim = min(1.0, 0.48 * min(1.0, lex_cos_eff * 2.5) + 0.32 * min(1.0, w_cov_eff * 2.2) + 0.20 * bge_doc_rel)
         has_defined_skills = (total_req > 0 or len(j_sk) > 0)
-        has_zero_skill = has_defined_skills and (len(matched_skills) == 0 and inter_sk == 0)
+        has_zero_skill = has_defined_skills and (len(matched_skills) == 0 and inter_sk == 0 and partial_skill_credit == 0.0)
 
         if not has_defined_skills:
-            # Công việc phổ thông / phi kỹ thuật không có kỹ năng chuẩn trong taxonomy: chấm theo tương đồng văn bản + kinh nghiệm liên quan
-            text_sim = min(1.0, 0.55 * min(1.0, lex_cos * 2.5) + 0.45 * min(1.0, w_cov * 2.2))
+            # Công việc phổ thông / phi kỹ thuật không liệt kê kỹ năng cứng: chấm theo tương đồng văn bản bỏ dấu + BGE-M3 + kinh nghiệm
             struct_s = 0.78 * text_sim + 0.22 * (exp_factor if text_sim >= 0.25 else 0.0)
             target_s = max(0.06, min(0.92, 0.22 * nn_score + 0.78 * struct_s))
         elif has_zero_skill:
-            target_s = max(0.035, min(0.21, 0.04 + 0.42 * lex_cos + 0.04 * min(1.0, exp_ratio)))
+            # Nếu toàn bộ kỹ năng HR gõ đều là kỹ năng tự do ngoài từ điển VÀ ngữ nghĩa toàn văn BGE-M3 khớp cao -> chuyển tiếp mềm thay vì khóa 21đ
+            if all_open_vocab and (sim_cls >= 0.68 or text_sim >= 0.42):
+                struct_s = min(0.58, 0.72 * text_sim + 0.20 * exp_factor)
+                target_s = max(0.28, min(0.60, 0.22 * nn_score + 0.78 * struct_s))
+            else:
+                target_s = max(0.035, min(0.21, 0.04 + 0.42 * lex_cos_eff + 0.04 * min(1.0, exp_ratio)))
         else:
             # Kiểm tra khớp kỹ năng trọng tâm của JD (2 kỹ năng đầu tiên hoặc kỹ năng nền tảng được yêu cầu)
             matched_lower = {m.lower() for m in matched_skills}
             core_targets = {c.lower() for c in (core_skills or []) if c}
             core_matched = bool(matched_lower & core_targets) if core_targets else bool(matched_skills)
-            relevant_depth = max(len(r_sk & j_sk), len(matched_skills), round(0.75 * len(r_sk), 1))
+            relevant_depth = max(len(r_sk & j_sk), len(matched_skills) + 0.45 * partial_skill_credit, round(0.75 * len(r_sk), 1))
             core_bonus = 0.08 if core_matched and len(matched_skills) >= 3 else (0.04 if core_matched else 0.0)
             depth_factor = min(1.0, relevant_depth / 5.0)
             struct_s = (
                 0.56 * eff_req
                 + 0.16 * depth_factor
                 + 0.14 * exp_factor
-                + 0.10 * min(1.0, lex_cos * 2.5)
+                + 0.10 * min(1.0, lex_cos_eff * 2.5)
                 + core_bonus
             )
             # Hòa trộn 22% xác suất từ mạng Hybrid Head đã nhiệt độ hóa và 78% tín hiệu cấu trúc thực tế
@@ -642,13 +975,14 @@ class BGEM3CVJDScorer:
         jd_text: str,
         matched_skills: List[str],
         missing_skills: List[str],
+        partial_skill_credit: float = 0.0,
     ) -> Dict[str, Any]:
         """
         Fallback suy luận song ngữ Việt - Anh trực tiếp trên văn bản CV thật và JD thật (1024 tokens)
         nếu máy chủ chưa cài đặt đầy đủ thư viện PyTorch/Transformers.
         """
-        cv_tokens = self._tokenize_words(cv_text)[:MAX_CV_TOKENS]
-        jd_tokens = self._tokenize_words(jd_text)[:MAX_JD_TOKENS]
+        cv_tokens = self._tokenize_words(fold(cv_text))[:MAX_CV_TOKENS]
+        jd_tokens = self._tokenize_words(fold(jd_text))[:MAX_JD_TOKENS]
 
         if not cv_tokens or not jd_tokens:
             return {
@@ -675,7 +1009,7 @@ class BGEM3CVJDScorer:
 
         total_req_skills = len(matched_skills) + len(missing_skills)
         if total_req_skills > 0:
-            skill_ratio = len(matched_skills) / total_req_skills
+            skill_ratio = min(1.0, (len(matched_skills) + 0.45 * partial_skill_credit) / total_req_skills)
         else:
             cv_skills = extract_canonical_skills(cv_text)
             jd_skills = extract_canonical_skills(jd_text)
@@ -684,8 +1018,8 @@ class BGEM3CVJDScorer:
             else:
                 skill_ratio = min(1.0, cosine_sim * 2.2)
 
-        cv_exp = extract_experience_years_bilingual(cv_text)
-        jd_exp = extract_experience_years_bilingual(jd_text)
+        cv_exp = extract_experience_years_bilingual(cv_text, default_when_missing=0.0)
+        jd_exp = extract_experience_years_bilingual(jd_text, default_when_missing=0.0)
         exp_bonus = 0.0
         if jd_exp > 0:
             if cv_exp >= jd_exp:
@@ -736,9 +1070,8 @@ class BGEM3CVJDScorer:
         if not self.loaded_from_checkpoint and self._has_weight_files():
             self._try_load_checkpoint_head()
 
-        cv_skills = extract_skills_from_text(cv_text)
-        cv_skills_lower = {canonicalize_skill(s).lower(): s for s in cv_skills}
-        cv_lower_raw = (cv_text or "").lower()
+        cv_skills = extract_skills_from_text(cv_text, include_soft=False)
+        cv_all_skills = extract_skills_from_text(cv_text, include_soft=True)
 
         jd_skill_list: List[str] = []
         if required_skills:
@@ -747,16 +1080,14 @@ class BGEM3CVJDScorer:
                 if clean_s and clean_s not in jd_skill_list:
                     jd_skill_list.append(clean_s)
         if not jd_skill_list:
-            jd_skill_list = extract_skills_from_text(jd_text)
+            jd_skill_list = extract_skills_from_text(jd_text, include_soft=True)
 
-        matched_skills: List[str] = []
-        missing_skills: List[str] = []
-
-        for req in jd_skill_list:
-            if _skill_matches_cv(req, cv_skills_lower, cv_lower_raw):
-                matched_skills.append(req)
-            else:
-                missing_skills.append(req)
+        matched_skills, missing_skills, partial_skill_credit = self._match_jd_skills(
+            cv_text, jd_skill_list, cv_all_skills
+        )
+        all_open_vocab = bool(jd_skill_list) and all(
+            not _is_discrete_hard_skill(req) for req in jd_skill_list
+        )
 
         if self.loaded_from_checkpoint and self.hybrid_head is not None:
             pred = self._predict_with_bge_hybrid(
@@ -765,14 +1096,24 @@ class BGEM3CVJDScorer:
                 matched_skills,
                 missing_skills,
                 core_skills=jd_skill_list[:2],
+                partial_skill_credit=partial_skill_credit,
+                all_open_vocab=all_open_vocab,
             )
             model_version = "bge-m3-hybrid-bilingual-v2 (epoch-14-val-f1-0.7804)"
         else:
-            pred = self._predict_from_real_text(cv_text, jd_text, matched_skills, missing_skills)
+            pred = self._predict_from_real_text(
+                cv_text,
+                jd_text,
+                matched_skills,
+                missing_skills,
+                partial_skill_credit=partial_skill_credit,
+            )
             model_version = "bge-m3-bilingual-semantic-1024"
 
         elapsed_ms = max(1, int(round((time.perf_counter() - start_time) * 1000)))
-        cv_exp_years = round(min(15.0, extract_experience_years_bilingual(cv_text)), 1)
+        cv_exp_years = round(
+            min(15.0, extract_experience_years_bilingual(cv_text, default_when_missing=0.0)), 1
+        )
         exp_str = (
             f"{int(cv_exp_years) if cv_exp_years.is_integer() else cv_exp_years} năm kinh nghiệm"
             if cv_exp_years > 0

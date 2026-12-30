@@ -42,7 +42,6 @@ import type {
   EducationItem,
   ExperienceItem,
   LanguageItem,
-  ProfileFieldKey,
   ProjectItem,
   SkillItem,
 } from "@/lib/db/types";
@@ -61,29 +60,13 @@ type UserLite = {
 };
 
 const inputCls = "h-9 rounded-[9px] text-[13px]";
-const labelCls = "mb-1 block text-[11.5px] font-bold text-[#475569]";
+const labelCls = "mb-1 block text-[11.5px] font-medium text-[#475569]";
 const EMPTY_SELECT = "__none__";
 const EDU_STATUS_OPTIONS = ["Đang theo học", "Đã tốt nghiệp", "Dự kiến tốt nghiệp"];
-
-function SourceBadge({ source, cvProfiles }: { source?: string; cvProfiles: CvProfileRecord[] }) {
-  if (!source) return null;
-  if (source === "manual") {
-    return <span className="rounded-full bg-[#EDE9FE] px-2 py-0.5 text-[10.5px] font-bold text-[#6D28D9]">Bạn đã chỉnh sửa</span>;
-  }
-  const id = Number(source.replace("cv:", ""));
-  const cv = cvProfiles.find((c) => c.id === id);
-  return (
-    <span className="rounded-full bg-[#EBF2FF] px-2 py-0.5 text-[10.5px] font-bold text-[#1D4ED8]">
-      Từ CV{cv ? `: ${cv.cv_title}` : ""}
-    </span>
-  );
-}
 
 function SectionCard({
   title,
   icon: Icon,
-  source,
-  cvProfiles,
   editing,
   onEdit,
   onCancel,
@@ -95,8 +78,6 @@ function SectionCard({
 }: {
   title: string;
   icon: typeof UserRound;
-  source?: string;
-  cvProfiles: CvProfileRecord[];
   editing: boolean;
   onEdit: () => void;
   onCancel: () => void;
@@ -111,20 +92,37 @@ function SectionCard({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Icon className="size-4.5 text-[#306BD9]" />
-          <h2 className="text-[15px] font-bold text-[#222222]">{title}</h2>
-          <SourceBadge source={source} cvProfiles={cvProfiles} />
+          <h2 className="text-[15px] font-semibold text-[#111827]">{title}</h2>
         </div>
         {!editing ? (
-          <Button type="button" variant="outline" size="sm" onClick={onEdit} className="h-8 rounded-lg text-[12px] font-bold">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onEdit}
+            className="h-8 rounded-lg border-[#D9D9D9] text-[12px] font-medium text-[#334155]"
+          >
             {empty ? <Plus className="size-3.5" /> : <Pencil className="size-3.5" />}
             {empty ? "Thêm" : "Sửa"}
           </Button>
         ) : (
           <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={onCancel} className="h-8 rounded-lg text-[12px] font-bold">
-              Huỷ
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onCancel}
+              className="h-8 rounded-lg text-[12px] font-medium"
+            >
+              Hủy
             </Button>
-            <Button type="button" size="sm" disabled={saving} onClick={onSave} className="h-8 rounded-lg bg-[#306BD9] text-[12px] font-bold text-white hover:bg-[#2456B6]">
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving}
+              onClick={onSave}
+              className="h-8 rounded-lg bg-[#306BD9] text-[12px] font-medium text-white hover:bg-[#2456B6]"
+            >
               {saving && <Loader2 className="size-3.5 animate-spin" />} Lưu
             </Button>
           </div>
@@ -163,7 +161,6 @@ export function CandidateProfileTab({
   const [draft, setDraft] = useState<any>(null);
 
   const p = profile;
-  const src = (k: ProfileFieldKey) => p?.field_sources?.[k];
   const completeness = computeCompleteness(p, user, cvProfiles.length > 0);
   const defaultCv = cvProfiles.find((c) => c.is_default) || cvProfiles[0];
 
@@ -214,7 +211,6 @@ export function CandidateProfileTab({
   }
 
   const sectionProps = (key: string) => ({
-    cvProfiles,
     editing: editing === key,
     onEdit: () => startEdit(key),
     onCancel: () => setEditing(null),
@@ -292,19 +288,28 @@ export function CandidateProfileTab({
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-[14px] border border-[#DCE7FB] bg-gradient-to-br from-[#F5F9FF] to-white p-4">
-            <div>
-              <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#1E3A8A]">
-                <FileText className="size-4 text-[#306BD9]" /> CV dùng để AI chấm điểm
+          <div className="flex min-w-0 flex-col justify-between rounded-[14px] border border-[#DCE7FB] bg-[#F8FAFF] p-4">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#1E3A8A]">
+                <FileText className="size-4 shrink-0 text-[#306BD9]" />
+                CV ứng tuyển mặc định
               </p>
-              <p className="mt-1 text-[12px] leading-relaxed text-[#475569]">
-                Thông tin hồ sơ bên dưới do bạn tự nhập &amp; quản lý thủ công. Khi ứng tuyển, hệ thống dùng tệp CV gốc (.pdf/.docx) để AI so khớp độ phù hợp với JD.
+              <p className="mt-1 text-[12px] leading-relaxed text-[#64748B]">
+                CV chính sẽ được chọn sẵn khi bạn ứng tuyển nhanh.
               </p>
               {defaultCv ? (
-                <div className="mt-2.5 rounded-xl border border-[#DCE7FB] bg-white px-3 py-2 text-[12px]">
-                  <p className="truncate font-bold text-[#111111]">{defaultCv.cv_title}</p>
-                  <p className="truncate text-[11px] text-[#64748B]">
-                    {defaultCv.file_name} · {defaultCv.extracted_skills?.length || 0} kỹ năng
+                <div className="mt-2.5 min-w-0 rounded-xl border border-[#DCE7FB] bg-white px-3 py-2.5 text-[12px]">
+                  <p
+                    className="line-clamp-2 leading-snug font-semibold text-[#111827]"
+                    title={defaultCv.cv_title}
+                  >
+                    {defaultCv.cv_title}
+                  </p>
+                  <p
+                    className="mt-1 truncate text-[11px] text-[#64748B]"
+                    title={defaultCv.file_name}
+                  >
+                    {defaultCv.file_name}
                   </p>
                 </div>
               ) : (
@@ -316,7 +321,7 @@ export function CandidateProfileTab({
             <Button
               type="button"
               onClick={onGoToCvTab}
-              className="mt-3 h-9 w-full rounded-lg bg-[#306BD9] text-[12.5px] font-bold text-white hover:bg-[#2456B6]"
+              className="mt-3 h-9 w-full rounded-lg bg-[#306BD9] text-[12.5px] font-medium text-white hover:bg-[#2456B6]"
             >
               Quản lý hồ sơ CV
               <ArrowRight className="size-3.5" />
@@ -329,7 +334,6 @@ export function CandidateProfileTab({
       <SectionCard
         title="Thông tin cơ bản"
         icon={UserRound}
-        source={src("headline") || src("phone") || src("city")}
         empty={false}
         onSave={() =>
           save({
@@ -408,7 +412,6 @@ export function CandidateProfileTab({
       <SectionCard
         title="Giới thiệu bản thân"
         icon={FileText}
-        source={src("summary")}
         empty={!p?.summary}
         onSave={() => save({ summary: draft.summary })}
         editor={draft && <Textarea rows={4} value={draft.summary} onChange={(e) => upd({ summary: e.target.value })} placeholder="Mục tiêu nghề nghiệp, điểm mạnh nổi bật..." className="text-[13px]" />}
@@ -421,7 +424,6 @@ export function CandidateProfileTab({
       <SectionCard
         title="Kỹ năng"
         icon={Sparkles}
-        source={src("skills")}
         empty={!p?.skills?.length}
         onSave={() => save({ skills: draft.skills })}
         editor={
@@ -481,7 +483,6 @@ export function CandidateProfileTab({
       <SectionCard
         title={`Kinh nghiệm làm việc${p?.total_experience_months ? ` · ${formatMonths(p.total_experience_months)}` : ""}`}
         icon={Briefcase}
-        source={src("experiences")}
         empty={!p?.experiences?.length}
         onSave={() =>
           save({
@@ -539,7 +540,6 @@ export function CandidateProfileTab({
       <SectionCard
         title="Học vấn"
         icon={GraduationCap}
-        source={src("educations")}
         empty={!p?.educations?.length}
         onSave={() => save({ educations: draft.educations })}
         editor={
@@ -596,7 +596,6 @@ export function CandidateProfileTab({
       <SectionCard
         title="Dự án"
         icon={FolderGit2}
-        source={src("projects")}
         empty={!p?.projects?.length}
         onSave={() =>
           save({
@@ -639,7 +638,6 @@ export function CandidateProfileTab({
         <SectionCard
           title="Chứng chỉ"
           icon={Award}
-          source={src("certifications")}
           empty={!p?.certifications?.length}
           onSave={() => save({ certifications: draft.certifications })}
           editor={
@@ -669,7 +667,6 @@ export function CandidateProfileTab({
         <SectionCard
           title="Ngoại ngữ"
           icon={Languages}
-          source={src("languages")}
           empty={!p?.languages?.length}
           onSave={() => save({ languages: draft.languages })}
           editor={

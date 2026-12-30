@@ -176,6 +176,17 @@
 
     {"name": "Giảng dạy", "category": "Giáo dục", "aliases": ["giảng dạy", "teaching", "tutor", "gia sư", "soạn giáo án", "lesson planning"]},
 
+    {"name": "Tiếng Anh", "category": "Ngoại ngữ", "aliases": ["tiếng anh", "english", "ielts", "toeic", "anh văn", "giao tiếp tiếng anh"]},
+    {"name": "Tiếng Trung", "category": "Ngoại ngữ", "aliases": ["tiếng trung", "tiếng hoa", "hsk", "chinese", "mandarin"]},
+    {"name": "Tiếng Nhật", "category": "Ngoại ngữ", "aliases": ["tiếng nhật", "japanese", "jlpt"]},
+
+    {"name": "Vận tải", "category": "Logistics - Chuỗi cung ứng", "aliases": ["vận tải", "lái xe", "tài xế", "lái xe tải", "giao nhận hàng", "giao hàng", "chuyển phát", "bằng b2", "bằng hạng c"]},
+    {"name": "Xử lý khiếu nại", "category": "Kinh doanh", "aliases": ["xử lý khiếu nại", "giải quyết khiếu nại", "giải quyết phàn nàn", "complaint handling", "xử lý sự cố khách hàng"]},
+    {"name": "An ninh", "category": "An ninh - Bảo vệ", "aliases": ["an ninh", "bảo vệ tòa nhà", "nhân viên bảo vệ", "tuần tra an ninh", "kiểm soát ra vào", "pccc", "phòng cháy chữa cháy"]},
+    {"name": "Vận hành máy", "category": "Sản xuất - Vận hành", "aliases": ["vận hành máy", "vận hành dây chuyền", "đóng gói tự động", "đứng máy", "vận hành cnc", "vận hành thiết bị"]},
+    {"name": "Pha chế", "category": "Dịch vụ - F&B", "aliases": ["pha chế", "barista", "bartender", "espresso", "latte art", "pha đồ uống"]},
+    {"name": "Bếp / Phục vụ", "category": "Dịch vụ - F&B", "aliases": ["bếp / phục vụ", "phụ bếp", "đầu bếp", "chế biến món ăn", "phục vụ nhà hàng", "phục vụ bàn", "bếp ăn"]},
+
     {"name": "Giao tiếp", "category": "Kỹ năng mềm", "type": "soft", "aliases": ["giao tiếp", "communication", "communication skills", "kỹ năng giao tiếp"]},
     {"name": "Làm việc nhóm", "category": "Kỹ năng mềm", "type": "soft", "aliases": ["làm việc nhóm", "teamwork", "team work", "team player", "collaboration"]},
     {"name": "Giải quyết vấn đề", "category": "Kỹ năng mềm", "type": "soft", "aliases": ["giải quyết vấn đề", "problem solving", "problem-solving", "problem - solving"]},

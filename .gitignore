@@ -50,15 +50,17 @@ web/storage/cvs/*
 !web/storage/cvs/Tran_Quoc_Bao_Civil_Engineer_CV.pdf
 web/storage/media/*
 
-# ── Tài liệu chuẩn, file báo cáo, rubric (chỉ lưu local, không đẩy lên Git) ──
+# ── Tài liệu nháp local, file báo cáo Word, rubric (chỉ lưu local, không đẩy lên Git) ──
+# Thư mục docs/ chứa tài liệu kỹ thuật Markdown chính thức nên ĐƯỢC theo dõi trên Git.
 tailieuchuan/
+tailieubaocao_chuan/
+thamkhaonhomkhac/
 filebaocao/
 file-diem/
-docs/
 ketqua/
 kqtrain/
 colab-cv-extractor/
 BAO_CAO_*.md
 KE_HOACH_*.md
 Bao_cao_*.docx
-*.drawio
+/*.drawio

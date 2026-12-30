@@ -304,7 +304,7 @@ export function PageHeader({
         <h1 className="text-[21px] font-bold tracking-tight text-[#0F172A] sm:text-[24px]">{title}</h1>
         {subtitle && <p className="mt-0.5 text-[13.5px] text-[#64748B]">{subtitle}</p>}
       </div>
-      {actions && <div className="shrink-0">{actions}</div>}
+      {actions && <div className="min-w-0 max-w-full">{actions}</div>}
     </div>
   );
 }

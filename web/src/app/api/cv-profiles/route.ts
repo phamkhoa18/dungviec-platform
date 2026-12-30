@@ -13,6 +13,22 @@ import {
 } from "@/lib/db/store";
 
 const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5.0 MB (Quy tắc QT-01)
+const MAX_RAW_TEXT_CHARS = 100_000;
+
+/** Kiểm tra đuôi tệp và dung lượng theo QT-01; trả về thông báo lỗi hoặc null nếu hợp lệ. */
+function validateCvFile(fileName: string, sizeBytes: number): string | null {
+  const ext = path.extname(fileName).toLowerCase();
+  if (ext !== ".pdf" && ext !== ".docx") {
+    return `Định dạng tệp '${ext}' không hợp lệ. Chỉ chấp nhận tệp .pdf hoặc .docx.`;
+  }
+  if (sizeBytes <= 0) {
+    return "Tệp CV rỗng, vui lòng chọn tệp khác.";
+  }
+  if (sizeBytes > MAX_SIZE_BYTES) {
+    return `Dung lượng tệp (${(sizeBytes / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn 5.0 MB.`;
+  }
+  return null;
+}
 
 export async function GET() {
   const sessionCtx = await getSessionUser();
@@ -73,22 +89,9 @@ export async function POST(req: Request) {
       }
 
       fileName = file.name || "CV.pdf";
-      const ext = path.extname(fileName).toLowerCase();
-      if (ext !== ".pdf" && ext !== ".docx") {
-        return NextResponse.json(
-          {
-            error: `Định dạng tệp '${ext}' không hợp lệ. Chỉ chấp nhận tệp .pdf hoặc .docx.`,
-          },
-          { status: 400 }
-        );
-      }
-      if (file.size > MAX_SIZE_BYTES) {
-        return NextResponse.json(
-          {
-            error: `Dung lượng tệp (${(file.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn 5.0 MB.`,
-          },
-          { status: 400 }
-        );
+      const fileError = validateCvFile(fileName, file.size);
+      if (fileError) {
+        return NextResponse.json({ error: fileError }, { status: 400 });
       }
 
       const arrayBuf = await file.arrayBuffer();
@@ -98,9 +101,32 @@ export async function POST(req: Request) {
       fileName = String(body.file_name || "CV.pdf").trim();
       cvTitle = String(body.cv_title || "").trim();
       if (body.file_base64) {
-        fileBuffer = Buffer.from(String(body.file_base64), "base64");
-      } else if (typeof body.raw_text === "string") {
+        const base64 = String(body.file_base64);
+        // Chặn sớm theo độ dài chuỗi base64 (4 ký tự ~ 3 byte) trước khi giải mã vào bộ nhớ
+        if (base64.length > Math.ceil(MAX_SIZE_BYTES / 3) * 4 + 4) {
+          return NextResponse.json(
+            { error: "Dung lượng tệp vượt quá giới hạn 5.0 MB." },
+            { status: 400 }
+          );
+        }
+        fileBuffer = Buffer.from(base64, "base64");
+        const fileError = validateCvFile(fileName, fileBuffer.length);
+        if (fileError) {
+          return NextResponse.json({ error: fileError }, { status: 400 });
+        }
+      } else if (typeof body.raw_text === "string" && body.raw_text.trim()) {
+        if (body.raw_text.length > MAX_RAW_TEXT_CHARS) {
+          return NextResponse.json(
+            { error: "Nội dung CV dạng văn bản vượt quá 100.000 ký tự." },
+            { status: 400 }
+          );
+        }
         rawTextInput = body.raw_text;
+      } else {
+        return NextResponse.json(
+          { error: "Vui lòng gửi tệp CV (.pdf hoặc .docx) hoặc nội dung CV." },
+          { status: 400 }
+        );
       }
     }
 
@@ -147,8 +173,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       status: "ok",
       message: parsed.ocr_required
-        ? "Đã lưu tệp CV, nhưng tệp không có đủ văn bản để nhận diện."
-        : "Đã tải lên và đọc nội dung CV sẵn sàng cho AI chấm điểm.",
+        ? "Đã lưu tệp CV, nhưng tệp hiện chưa đọc rõ chữ."
+        : "Đã tải lên hồ sơ CV thành công.",
       cv_profile: newCv,
     });
   } catch (err) {

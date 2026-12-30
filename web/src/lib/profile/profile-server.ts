@@ -38,14 +38,23 @@ const period = (v: unknown): string | null => {
   return s && /^\d{4}(-\d{2})?$/.test(s) ? s : null;
 };
 
+const safeUrl = (v: unknown, max = 200): string | null => {
+  const s = str(v, max);
+  if (!s) return null;
+  if (/^(javascript|data|vbscript):/i.test(s)) return null;
+  return s;
+};
+
 export const sanitize = {
   links(v: unknown): ProfileLinks {
     const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
     return {
-      linkedin: str(o.linkedin, 200),
-      github: str(o.github, 200),
-      portfolio: str(o.portfolio, 200),
-      other: strArr(o.other, 5, 200),
+      linkedin: safeUrl(o.linkedin, 200),
+      github: safeUrl(o.github, 200),
+      portfolio: safeUrl(o.portfolio, 200),
+      other: Array.isArray(o.other)
+        ? o.other.map((x) => safeUrl(x, 200)).filter((x): x is string => !!x).slice(0, 5)
+        : [],
     };
   },
   skills(v: unknown): SkillItem[] {

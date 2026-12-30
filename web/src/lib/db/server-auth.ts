@@ -26,6 +26,8 @@ export async function setSessionCookie(payload: Omit<SessionPayload, "exp">) {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
+    // Chỉ gửi cookie qua HTTPS khi chạy production; môi trường dev chạy http://localhost
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     sameSite: "lax",
     maxAge: 7 * 24 * 60 * 60,

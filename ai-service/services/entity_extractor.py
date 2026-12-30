@@ -24,16 +24,28 @@ def canonicalize_skill(name: str) -> str:
     return entry.name if entry else name.strip()
 
 
-def extract_skills_from_text(text: str) -> List[str]:
-    """Nhận diện kỹ năng chuyên môn trong văn bản CV/JD tự do (không gồm kỹ năng mềm)."""
+def get_skill_aliases(name: str) -> List[str]:
+    """Trả về toàn bộ danh sách tên chuẩn & alias (đã bỏ dấu) của 1 kỹ năng nếu có trong taxonomy."""
+    entry = get_taxonomy().lookup(name)
+    if not entry:
+        return []
+    out: List[str] = [fold(entry.name)]
+    for a in entry.aliases + entry.exact_only:
+        if a and a not in out:
+            out.append(a)
+    return out
+
+
+def extract_skills_from_text(text: str, include_soft: bool = False) -> List[str]:
+    """Nhận diện kỹ năng trong văn bản CV/JD tự do; tùy chọn bao gồm kỹ năng mềm khi so khớp JD."""
     if not text:
         return []
     tax = get_taxonomy()
-    names = [e.name for e in tax.infer(text)]
+    names = [e.name for e in tax.infer(text, include_soft=include_soft)]
     # Bổ sung alias ngắn (js, ts, go...) chỉ khi đứng riêng trong danh sách liệt kê
     f = fold(text)
     for entry in tax.entries:
-        if entry.name in names or entry.type == "soft":
+        if entry.name in names or (entry.type == "soft" and not include_soft):
             continue
         for a in entry.exact_only:
             if len(a) >= 2 and re.search(r"(?:^|[,;|/•(\n]\s*)" + re.escape(a) + r"\s*(?=[,;|/)\n]|$)", f):

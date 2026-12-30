@@ -4,14 +4,10 @@ import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
-  ArrowDown,
-  ArrowUp,
   ArrowUpDown,
-  Briefcase,
   Calendar,
   CheckSquare,
   ChevronDown,
-  Clock,
   Download,
   EyeOff,
   FileText,
@@ -36,7 +32,6 @@ import { CvPreviewDialog } from "@/components/hr/cv-preview-dialog";
 import {
   EmptyState,
   ErrorState,
-  FitBadge,
   Panel,
   StatusBadge,
 } from "@/components/hr/ui-parts";
@@ -348,7 +343,7 @@ function FilterField({
 }) {
   return (
     <div className="min-w-0">
-      <p className="mb-1 text-[11.5px] font-bold text-[#555555]">{label}</p>
+      <p className="mb-1 text-[11.5px] font-medium text-[#64748B]">{label}</p>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger className={filterTrigger}>
           <SelectValue />
@@ -359,11 +354,30 @@ function FilterField({
   );
 }
 
+const SCORE_PILL_TONE: Record<
+  "Good Fit" | "Potential Fit" | "No Fit",
+  string
+> = {
+  "Good Fit": "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]",
+  "Potential Fit": "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]",
+  "No Fit": "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
+};
+
+const FIT_DOT_TONE: Record<
+  "Good Fit" | "Potential Fit" | "No Fit",
+  { dot: string; text: string }
+> = {
+  "Good Fit": { dot: "bg-[#16A34A]", text: "text-[#15803D]" },
+  "Potential Fit": { dot: "bg-[#D97706]", text: "text-[#B45309]" },
+  "No Fit": { dot: "bg-[#DC2626]", text: "text-[#B91C1C]" },
+};
+
 const ListRow = memo(function ListRow({
   app,
   rank,
   selected,
   checked,
+  hideJobTitle,
   onToggleCheck,
   onSelect,
   onQuickViewCv,
@@ -372,13 +386,16 @@ const ListRow = memo(function ListRow({
   rank: number;
   selected: boolean;
   checked: boolean;
+  hideJobTitle: boolean;
   onToggleCheck: (app: EnrichedApplication) => void;
   onSelect: (id: number) => void;
   onQuickViewCv: (app: EnrichedApplication) => void;
 }) {
   const ev = app.ai_evaluation;
   const scored = ev && ev.evaluation_status !== "pending_evaluation";
-  const color = scored ? FIT_META[ev.predicted_label].color : "#9CA3AF";
+  const matchedCount = ev?.matched_skills.length ?? 0;
+  const totalReqSkills = matchedCount + (ev?.missing_skills.length ?? 0);
+  const yearsExp = app.cv_profile?.years_of_experience;
 
   return (
     <div
@@ -393,7 +410,7 @@ const ListRow = memo(function ListRow({
         checked={checked}
         onCheckedChange={() => onToggleCheck(app)}
         aria-label={`Chọn ${app.candidate?.full_name ?? "ứng viên"}`}
-        className="mt-1.5 shrink-0"
+        className="mt-0.5 shrink-0"
       />
       <div
         role="button"
@@ -406,80 +423,121 @@ const ListRow = memo(function ListRow({
           }
         }}
         aria-current={selected}
-        className="flex min-w-0 flex-1 cursor-pointer items-start justify-start gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#306BD9]/40"
+        className="min-w-0 flex-1 cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-[#306BD9]/40"
       >
-        <span className="mt-1.5 w-4 shrink-0 text-center text-[12px] font-semibold text-[#888888]">
-          {rank}
-        </span>
-        <UserAvatar
-          src={app.candidate?.avatar_url}
-          name={app.candidate?.full_name}
-          className="mt-0.5 size-8"
-          fallbackClassName="text-[11px]"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p className="truncate text-[13.5px] font-semibold text-[#111111]">
+        {/* Hàng 1: Thứ hạng + Họ tên đầy đủ + Điểm AI */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="shrink-0 text-[11.5px] font-medium text-[#94A3B8] tabular-nums">
+              #{rank}
+            </span>
+            <p className="truncate text-[13.5px] leading-snug font-semibold text-[#111827]">
               {app.candidate?.full_name ?? "Ứng viên"}
             </p>
             {app.is_new && (
-              <span className="size-2 shrink-0 rounded-full bg-[#EF4444]" />
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-[#EF4444]"
+                title="Hồ sơ chưa xem"
+              />
             )}
-          </div>
-          <p
-            className="truncate text-[11.5px] text-[#64748B]"
-            title={app.job?.title ?? undefined}
-          >
-            {app.job?.title}
-          </p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#94A3B8]">
-            <span
-              className="inline-flex items-center gap-0.5"
-              title={`Nộp hồ sơ lúc ${formatFullAppliedDateTime(app.applied_at)}`}
-            >
-              <Clock className="size-2.5 shrink-0" />
-              {formatShortAppliedDate(app.applied_at)}
-            </span>
-            {typeof app.cv_profile?.years_of_experience === "number" && (
-              <span className="inline-flex items-center gap-0.5">
-                <Briefcase className="size-2.5 shrink-0" />
-                {app.cv_profile.years_of_experience} năm KN
-              </span>
-            )}
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            {scored ? (
-              <FitBadge label={ev.predicted_label} className="text-[10.5px] font-medium" />
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#306BD9]">
-                <Loader2 className="size-3 animate-spin" />
-                Đang chấm
-              </span>
-            )}
-            <StatusBadge status={app.status} className="text-[10.5px] font-medium" />
             {app.rating ? (
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#D97706]">
-                <Star className="size-3 fill-[#F59E0B] text-[#F59E0B]" />
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[#D97706]">
+                <Star className="size-2.5 fill-[#F59E0B] text-[#F59E0B]" />
                 {app.rating}
               </span>
             ) : null}
           </div>
-          {scored && ev.matched_skills.length > 0 && (
-            <p className="mt-1 truncate text-[11px] font-normal text-[#15803D]">
-              ✓ {ev.matched_skills.slice(0, 3).join(" · ")}
-            </p>
+
+          {scored ? (
+            <span
+              title={`Điểm phù hợp AI: ${Math.round(ev.match_score)}/100 (${FIT_META[ev.predicted_label].label})`}
+              className={cn(
+                "inline-flex min-w-[40px] shrink-0 items-center justify-center rounded-lg border px-2 py-0.5 text-[12.5px] leading-tight font-semibold tabular-nums",
+                SCORE_PILL_TONE[ev.predicted_label]
+              )}
+            >
+              {Math.round(ev.match_score)}
+            </span>
+          ) : (
+            <span
+              title="Đang chờ chấm điểm AI"
+              className="inline-flex min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[11.5px] leading-tight text-[#94A3B8]"
+            >
+              <Loader2 className="size-3 animate-spin" />
+            </span>
           )}
         </div>
-        <div className="flex shrink-0 flex-col items-end text-right">
+
+        {/* Vị trí tuyển dụng (chỉ hiện khi xem Tất cả vị trí) */}
+        {!hideJobTitle && app.job?.title && (
           <p
-            className="text-[20px] leading-none font-bold tabular-nums"
-            style={{ color }}
+            className="mt-0.5 truncate text-[11.5px] text-[#475569]"
+            title={app.job.title}
           >
-            {scored ? Math.round(ev.match_score) : "—"}
+            {app.job.title}
           </p>
-          <p className="mt-0.5 text-[10px] font-medium text-[#94A3B8]">
-            điểm AI
-          </p>
+        )}
+
+        {/* Hàng 2: Thông tin sàng lọc cốt lõi (Kinh nghiệm · Tỷ lệ kỹ năng · Ngày nộp) */}
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#64748B]">
+          {typeof yearsExp === "number" && (
+            <span className="shrink-0">{yearsExp} năm KN</span>
+          )}
+          {scored && totalReqSkills > 0 && (
+            <>
+              {typeof yearsExp === "number" && (
+                <span className="text-[#CBD5E1]">·</span>
+              )}
+              <span
+                className={cn(
+                  "shrink-0 font-medium",
+                  matchedCount === totalReqSkills
+                    ? "text-[#15803D]"
+                    : matchedCount === 0
+                      ? "text-[#B91C1C]"
+                      : "text-[#475569]"
+                )}
+              >
+                Khớp {matchedCount}/{totalReqSkills} kỹ năng
+              </span>
+            </>
+          )}
+          {(typeof yearsExp === "number" || (scored && totalReqSkills > 0)) && (
+            <span className="text-[#CBD5E1]">·</span>
+          )}
+          <span
+            className="shrink-0 tabular-nums"
+            title={`Nộp hồ sơ lúc ${formatFullAppliedDateTime(app.applied_at)}`}
+          >
+            {formatShortAppliedDate(app.applied_at)}
+          </span>
+        </div>
+
+        {/* Hàng 3: Trạng thái vòng tuyển + Mức độ phù hợp + Nút Xem CV góc phải */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <StatusBadge
+              status={app.status}
+              className="px-2 py-0 text-[10.5px] leading-[19px] font-medium"
+            />
+            {scored && (
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 text-[11px] font-medium",
+                  FIT_DOT_TONE[ev.predicted_label].text
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    FIT_DOT_TONE[ev.predicted_label].dot
+                  )}
+                />
+                {FIT_META[ev.predicted_label].label}
+              </span>
+            )}
+          </div>
+
           {app.cv_profile && (
             <button
               type="button"
@@ -488,9 +546,9 @@ const ListRow = memo(function ListRow({
                 onQuickViewCv(app);
               }}
               title={`Xem nhanh CV: ${app.cv_profile.file_name}`}
-              className="mt-2 inline-flex items-center gap-1 rounded-full border border-[#DCE7FB] bg-[#F5F9FF] px-2 py-0.5 text-[10.5px] font-medium whitespace-nowrap text-[#306BD9] transition-colors hover:border-[#306BD9] hover:bg-[#EBF2FF]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-[#306BD9] transition-colors hover:bg-[#EBF2FF] hover:text-[#1D4ED8]"
             >
-              <FileText className="size-2.5 shrink-0" />
+              <FileText className="size-3 shrink-0" />
               Xem CV
             </button>
           )}
@@ -803,8 +861,8 @@ function CandidatesViewContent({
       <Panel className="mb-3.5 space-y-2.5 p-3.5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="min-w-0 lg:col-span-2">
-            <p className="mb-1 text-[11.5px] font-bold text-[#555555]">
-              Tìm kiếm nhanh ứng viên / kỹ năng / SĐT / tệp CV
+            <p className="mb-1 text-[11.5px] font-medium text-[#64748B]">
+              Tìm kiếm
             </p>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]" />
@@ -812,7 +870,7 @@ function CandidatesViewContent({
                 ref={searchInputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tên, email, SĐT, tên file CV, Python, React... (nhấn /)"
+                placeholder="Tên, email, SĐT, kỹ năng, file CV... (nhấn /)"
                 className="h-9 rounded-[10px] border-[#D9D9D9] pr-8 pl-9 text-[13px]"
               />
               {query && (
@@ -870,7 +928,7 @@ function CandidatesViewContent({
           </FilterField>
 
           <FilterField
-            label="Trạng thái vòng tuyển"
+            label="Trạng thái"
             value={status}
             onChange={(v) => {
               setStatus(v);
@@ -888,7 +946,7 @@ function CandidatesViewContent({
 
         {/* Chip lọc nhanh 1-click */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 text-[11.5px] font-bold text-[#64748B]">
+          <span className="mr-0.5 text-[11.5px] font-medium text-[#64748B]">
             Lọc nhanh:
           </span>
           <Button
@@ -1077,59 +1135,11 @@ function CandidatesViewContent({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#64748B]">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-[#64748B]">
               <ArrowUpDown className="size-3.5" />
               Sắp xếp:
             </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                setSortBy((prev) =>
-                  prev === "score_desc" ? "score_asc" : "score_desc"
-                );
-                setPage(1);
-              }}
-              className={cn(
-                "h-7 shrink-0 gap-1 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap",
-                sortBy === "score_desc" || sortBy === "score_asc"
-                  ? "bg-[#EBF2FF] text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
-                  : "text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#222222]"
-              )}
-              title="Bấm để đảo chiều sắp xếp điểm AI (Cao → Thấp / Thấp → Cao)"
-            >
-              Điểm AI
-              {sortBy === "score_asc" ? (
-                <ArrowUp className="size-3" />
-              ) : (
-                <ArrowDown className="size-3" />
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                setSortBy((prev) => (prev === "newest" ? "oldest" : "newest"));
-                setPage(1);
-              }}
-              className={cn(
-                "h-7 shrink-0 gap-1 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap",
-                sortBy === "newest" || sortBy === "oldest"
-                  ? "bg-[#EBF2FF] text-[#306BD9] hover:bg-[#EBF2FF] hover:text-[#306BD9]"
-                  : "text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#222222]"
-              )}
-              title="Bấm để đảo chiều ngày nộp CV (Mới nhất / Cũ nhất)"
-            >
-              Ngày nộp
-              {sortBy === "oldest" ? (
-                <ArrowUp className="size-3" />
-              ) : (
-                <ArrowDown className="size-3" />
-              )}
-            </Button>
             <Select
               value={sortBy}
               onValueChange={(v) => {
@@ -1139,7 +1149,7 @@ function CandidatesViewContent({
             >
               <SelectTrigger
                 aria-label="Chọn tiêu chí sắp xếp hồ sơ"
-                className="h-7.5 w-[195px] rounded-full border-[#D9D9D9] bg-white px-3 text-[12px] font-semibold text-[#334155]"
+                className="h-8 w-[205px] rounded-full border-[#D9D9D9] bg-white px-3 text-[12px] font-medium text-[#334155]"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -1368,9 +1378,9 @@ function CandidatesViewContent({
         </div>
       ) : (
         /* CHẾ ĐỘ DANH SÁCH + CHI TIẾT 360° */
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[385px_minmax(0,1fr)]">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[390px_minmax(0,1fr)]">
           <Panel className="overflow-hidden lg:sticky lg:top-20">
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#F0F2F6] px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#F0F2F6] px-3 py-2.5">
               <label className="flex cursor-pointer items-center gap-2">
                 <Checkbox
                   checked={
@@ -1383,13 +1393,15 @@ function CandidatesViewContent({
                   onCheckedChange={toggleSelectAllOnPage}
                   aria-label="Chọn tất cả hồ sơ trên trang này"
                 />
-                <h2 className="text-[13.5px] font-bold">
+                <h2 className="text-[13px] font-semibold text-[#111827]">
                   Xếp hạng ứng viên ({totalCount})
                 </h2>
               </label>
-              <span className="text-[11px] text-[#64748B]">
-                Chọn 2–3 UV để so sánh
-              </span>
+              {checkedIds.length === 1 && (
+                <span className="text-[11px] text-[#306BD9]">
+                  Chọn thêm 1 để so sánh
+                </span>
+              )}
             </div>
             <div
               ref={listScrollRef}
@@ -1402,6 +1414,7 @@ function CandidatesViewContent({
                   rank={(currentPage - 1) * LIST_PAGE_SIZE + i + 1}
                   selected={effectiveSelectedId === a.id}
                   checked={checkedMap.has(a.id)}
+                  hideJobTitle={jobId !== "all"}
                   onToggleCheck={toggleCheck}
                   onSelect={handleSelectRow}
                   onQuickViewCv={setPreviewApp}
@@ -1430,6 +1443,7 @@ function CandidatesViewContent({
                 key={effectiveSelectedId}
                 appId={effectiveSelectedId}
                 app={selectedInPage}
+                hideJobTitle={jobId !== "all"}
               />
             )}
           </div>
@@ -1443,7 +1457,7 @@ function CandidatesViewContent({
           className="w-full max-w-full overflow-y-auto bg-[#F4F6FA] p-4 sm:max-w-xl lg:hidden"
         >
           <SheetHeader className="mb-3 p-0 pr-8 text-left">
-            <SheetTitle className="text-[16px] font-bold">
+            <SheetTitle className="text-[16px] font-semibold">
               Hồ sơ chi tiết ứng viên
             </SheetTitle>
           </SheetHeader>
@@ -1452,6 +1466,7 @@ function CandidatesViewContent({
               key={effectiveSelectedId}
               appId={effectiveSelectedId}
               app={selectedInPage}
+              hideJobTitle={jobId !== "all"}
             />
           )}
         </SheetContent>
