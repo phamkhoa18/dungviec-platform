@@ -1,11 +1,12 @@
 # Bộ sơ đồ thiết kế hệ thống
 
-> Mục đích: Tập hợp 8 sơ đồ thiết kế UML 2.5 / `dbdiagram.io` khớp với mã nguồn hiện tại cùng 3 biểu đồ thực nghiệm mô hình AI.
-> Nguồn: `docs/03-technical/drawio/dungviec.drawio`, `docs/03-technical/schema.dbml`, `web/src/**`, `ai-service/**`, `TRAIN_BGE_M3_BILINGUAL_COLAB.ipynb`.
-> Rà soát lần cuối: 2026-12-29
+> Mục đích: Tập hợp 10 sơ đồ thiết kế và triển khai UML 2.5 / `dbdiagram.io` khớp với mã nguồn hiện tại cùng 3 biểu đồ thực nghiệm mô hình AI.
+> Nguồn: `docs/03-technical/drawio/dungviec.drawio`, `docs/03-technical/drawio/dungviec-cicd.drawio`, `docs/03-technical/schema.dbml`, `web/src/**`, `ai-service/**`, `.github/workflows/**`.
+> Rà soát lần cuối: 2026-12-30
 
 Tệp nguồn chỉnh sửa:
-- Các sơ đồ UML 2.5 (7 trang): [`drawio/dungviec.drawio`](drawio/dungviec.drawio) (mở bằng app.diagrams.net hoặc Draw.io Desktop).
+- Các sơ đồ kiến trúc và nghiệp vụ UML 2.5 (7 trang): [`drawio/dungviec.drawio`](drawio/dungviec.drawio) (mở bằng app.diagrams.net hoặc Draw.io Desktop).
+- Các sơ đồ pipeline CI/CD và triển khai VPS (2 trang): [`drawio/dungviec-cicd.drawio`](drawio/dungviec-cicd.drawio).
 - Lược đồ cơ sở dữ liệu MongoDB: [`schema.dbml`](schema.dbml) (mở bằng https://dbdiagram.io).
 
 Mỗi sơ đồ dưới đây ghi rõ tệp mã nguồn đã dùng để đối chiếu.
@@ -58,7 +59,19 @@ Mỗi sơ đồ dưới đây ghi rõ tệp mã nguồn đã dùng để đối 
 
 ![Hình 4.6. Sơ đồ triển khai hệ thống theo cấu hình dự án](diagrams/H4_6_trien_khai_uml.png)
 
-## 9. Biểu đồ thực nghiệm huấn luyện mô hình AI
+## 9. Sơ đồ luồng pipeline CI/CD 6 chặng và tự động hoàn tác
+
+Đối chiếu với: `.github/workflows/ci-cd.yml`, `.github/workflows/uptime-monitor.yml`, `web/src/app/api/health/route.ts` và [`../05-process/ci-cd-and-operations.md`](../05-process/ci-cd-and-operations.md).
+
+![Hình 6.1. Luồng thực thi pipeline CI/CD 6 chặng và cơ chế tự động hoàn tác](diagrams/H6_1_cicd_pipeline.png)
+
+## 10. Sơ đồ kiến trúc triển khai cô lập trên VPS qua Cloudflare Tunnel
+
+Đối chiếu với: `web/Dockerfile`, `ai-service/Dockerfile`, `docker-compose.yml` và cấu hình `/srv/apps/dungviec` trên máy chủ Ubuntu 24.04 (`https://dungviec.vincode.xyz`).
+
+![Hình 6.2. Kiến trúc triển khai cô lập trên máy chủ Ubuntu VPS qua Cloudflare Tunnel](diagrams/H6_2_kien_truc_trien_khai.png)
+
+## 11. Biểu đồ thực nghiệm huấn luyện mô hình AI
 
 Xuất từ sổ tay `TRAIN_BGE_M3_BILINGUAL_COLAB.ipynb` (chi tiết số liệu tại [`ai-pipeline.md`](ai-pipeline.md)):
 
