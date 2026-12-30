@@ -8,14 +8,13 @@ Entity Extractor — chuẩn hoá và nhận diện kỹ năng / số năm kinh 
 from __future__ import annotations
 
 import re
-from typing import List
 
 from services.cv_structurer import (
+    _month_index,
     find_ranges,
     fold,
     get_taxonomy,
     union_months,
-    _month_index,
 )
 
 
@@ -24,19 +23,19 @@ def canonicalize_skill(name: str) -> str:
     return entry.name if entry else name.strip()
 
 
-def get_skill_aliases(name: str) -> List[str]:
+def get_skill_aliases(name: str) -> list[str]:
     """Trả về toàn bộ danh sách tên chuẩn & alias (đã bỏ dấu) của 1 kỹ năng nếu có trong taxonomy."""
     entry = get_taxonomy().lookup(name)
     if not entry:
         return []
-    out: List[str] = [fold(entry.name)]
+    out: list[str] = [fold(entry.name)]
     for a in entry.aliases + entry.exact_only:
         if a and a not in out:
             out.append(a)
     return out
 
 
-def extract_skills_from_text(text: str, include_soft: bool = False) -> List[str]:
+def extract_skills_from_text(text: str, include_soft: bool = False) -> list[str]:
     """Nhận diện kỹ năng trong văn bản CV/JD tự do; tùy chọn bao gồm kỹ năng mềm khi so khớp JD."""
     if not text:
         return []

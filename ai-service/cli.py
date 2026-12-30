@@ -10,12 +10,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from main import (  # noqa: E402
+from main import (
+    handle_evaluate_fit_batch_payload,
+    handle_evaluate_fit_payload,
     handle_health,
     handle_model_info,
     handle_parse_cv_payload,
-    handle_evaluate_fit_payload,
-    handle_evaluate_fit_batch_payload,
 )
 
 
@@ -43,7 +43,7 @@ def main() -> None:
         else:
             res = {"status": "error", "detail": f"Action không hợp lệ: {action}"}
         print(json.dumps(res, ensure_ascii=False))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print(json.dumps({"status": "error", "detail": str(exc)}, ensure_ascii=False))
         sys.exit(1)
 

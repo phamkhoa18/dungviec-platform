@@ -15,18 +15,18 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Optional, Union
 
 # Đảm bảo import được các module nội bộ trong ai-service/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from config import MODEL_EXPERIMENT_METADATA  # noqa: E402
-from services.cv_parser import parse_cv_file  # noqa: E402
-from services.entity_extractor import extract_skills_from_text  # noqa: E402
-from services.fit_scorer import scorer_instance  # noqa: E402
+from config import MODEL_EXPERIMENT_METADATA
+from services.cv_parser import parse_cv_file
+from services.entity_extractor import extract_skills_from_text
+from services.fit_scorer import scorer_instance
 
 
-def handle_health() -> Dict[str, Any]:
+def handle_health() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "Đúng Việc — Python AI Engine (CV Parser & BAAI/bge-m3 Bilingual Hybrid Matcher)",
@@ -34,7 +34,7 @@ def handle_health() -> Dict[str, Any]:
     }
 
 
-def handle_model_info() -> Dict[str, Any]:
+def handle_model_info() -> dict[str, Any]:
     return {
         "status": "ok",
         "experiment": MODEL_EXPERIMENT_METADATA,
@@ -42,7 +42,7 @@ def handle_model_info() -> Dict[str, Any]:
     }
 
 
-def handle_parse_cv_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+def handle_parse_cv_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """
     Nhận file_name + file_base64 (hoặc raw_text) của tệp CV .pdf/.docx thật,
     kiểm tra QT-01, đọc văn bản thuần theo đúng thứ tự cột (PyMuPDF 2-Col + OCR lai vie+eng / DOCX)
@@ -99,7 +99,7 @@ def handle_parse_cv_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def handle_evaluate_fit_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+def handle_evaluate_fit_payload(payload: dict[str, Any]) -> dict[str, Any]:
     cv_text = str(payload.get("cv_text") or "")
     jd_text = str(payload.get("jd_text") or "")
     required_skills = payload.get("required_skills") or []
@@ -117,7 +117,7 @@ def handle_evaluate_fit_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def handle_evaluate_fit_batch_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+def handle_evaluate_fit_batch_payload(payload: dict[str, Any]) -> dict[str, Any]:
     jd_text = str(payload.get("jd_text") or "")
     required_skills = payload.get("required_skills") or []
     if isinstance(required_skills, str):
@@ -151,10 +151,10 @@ def handle_evaluate_fit_batch_payload(payload: Dict[str, Any]) -> Dict[str, Any]
 # Hỗ trợ khởi chạy qua FastAPI (nếu đã cài đặt) hoặc ThreadingHTTPServer chuẩn
 # ------------------------------------------------------------------------------
 try:
-    from fastapi import FastAPI, HTTPException, UploadFile, File  # type: ignore
+
+    from fastapi import FastAPI, HTTPException  # type: ignore
     from fastapi.middleware.cors import CORSMiddleware  # type: ignore
     from pydantic import BaseModel  # type: ignore
-    from typing import List, Optional, Union
 
     app = FastAPI(
         title="Đúng Việc — Python AI Service (BAAI/bge-m3 Bilingual CV-JD Matcher)",
@@ -175,7 +175,7 @@ try:
     class EvaluateFitRequest(BaseModel):
         cv_text: str
         jd_text: str
-        required_skills: Optional[List[str]] = None
+        required_skills: Optional[list[str]] = None
 
     class EvaluateFitBatchItem(BaseModel):
         id: Union[int, str]
@@ -183,8 +183,8 @@ try:
 
     class EvaluateFitBatchRequest(BaseModel):
         jd_text: str
-        required_skills: Optional[List[str]] = None
-        items: List[EvaluateFitBatchItem]
+        required_skills: Optional[list[str]] = None
+        items: list[EvaluateFitBatchItem]
 
     @app.get("/api/v1/health")
     def api_health():
@@ -200,7 +200,7 @@ try:
             return handle_parse_cv_payload(body.model_dump())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=500, detail=f"Lỗi xử lý tệp CV: {exc}")
 
     @app.post("/api/v1/evaluate-fit")
@@ -209,7 +209,7 @@ try:
             return handle_evaluate_fit_payload(body.model_dump())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=500, detail=f"Lỗi chấm điểm AI: {exc}")
 
     @app.post("/api/v1/evaluate-fit-batch")
@@ -218,16 +218,16 @@ try:
             return handle_evaluate_fit_batch_payload(body.model_dump())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=500, detail=f"Lỗi chấm điểm AI theo lô: {exc}")
 
     HAS_FASTAPI = True
-except Exception:
+except ImportError:
     HAS_FASTAPI = False
 
 
 class AIServiceHTTPHandler(BaseHTTPRequestHandler):
-    def _send_json(self, status_code: int, data: Dict[str, Any]) -> None:
+    def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -256,7 +256,7 @@ class AIServiceHTTPHandler(BaseHTTPRequestHandler):
         body_bytes = self.rfile.read(length) if length > 0 else b"{}"
         try:
             payload = json.loads(body_bytes.decode("utf-8"))
-        except Exception:
+        except (UnicodeDecodeError, json.JSONDecodeError):
             self._send_json(400, {"status": "error", "detail": "JSON payload không hợp lệ."})
             return
 
@@ -274,7 +274,7 @@ class AIServiceHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"status": "error", "detail": f"Không tìm thấy endpoint {path}"})
         except ValueError as exc:
             self._send_json(400, {"status": "error", "detail": str(exc)})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._send_json(500, {"status": "error", "detail": f"Lỗi máy chủ AI: {exc}"})
 
 

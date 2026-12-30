@@ -26,7 +26,7 @@ import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from statistics import median
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 OCR_DPI = 250
 _PT_PER_PX = 72.0 / OCR_DPI
@@ -44,13 +44,13 @@ class Line:
     page: int = 0
     column: str = "single"  # full | left | right | single
     styled: bool = True  # False nếu nguồn không có thông tin cỡ chữ/in đậm (OCR, text thuần)
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def width(self) -> float:
         return max(0.0, self.x1 - self.x0)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "text": self.text,
             "bbox": [round(self.x0, 1), round(self.y0, 1), round(self.x1, 1), round(self.y1, 1)],
@@ -100,12 +100,12 @@ def _is_dateish(text: str) -> bool:
 # ---------------------------------------------------------------------------
 # Sắp xếp thứ tự đọc (dùng chung cho PDF điện tử và OCR)
 # ---------------------------------------------------------------------------
-def _merge_same_row(lines: List[Line]) -> List[Line]:
+def _merge_same_row(lines: list[Line]) -> list[Line]:
     """Gộp các mảnh dòng nằm cùng một hàng và sát nhau (Canva hay tách từng từ thành khối riêng)."""
     if not lines:
         return []
     rows = sorted(lines, key=lambda l: (round(l.y0 / 3.0), l.x0))
-    merged: List[Line] = []
+    merged: list[Line] = []
     for ln in rows:
         if merged:
             prev = merged[-1]
@@ -126,7 +126,7 @@ def _merge_same_row(lines: List[Line]) -> List[Line]:
     return merged
 
 
-def _find_column_split(lines: List[Line], page_width: float) -> Optional[float]:
+def _find_column_split(lines: list[Line], page_width: float) -> float | None:
     """Tìm toạ độ X của khe trắng dọc giữa 2 cột (None nếu CV 1 cột)."""
     n = len(lines)
     if n < 8 or page_width <= 0:
@@ -134,24 +134,24 @@ def _find_column_split(lines: List[Line], page_width: float) -> Optional[float]:
 
     lo, hi = page_width * 0.18, page_width * 0.78
     min_side = max(3, int(0.12 * n))
-    best: Optional[Tuple[int, float, float]] = None  # (coverage, run_start, run_end)
+    best: tuple[int, float, float] | None = None  # (coverage, run_start, run_end)
 
     # Quét từng toạ độ X: đếm số dòng phủ qua X; gom các đoạn liên tiếp có cùng độ phủ
     step = 2.0
-    samples: List[Tuple[float, Optional[int]]] = []
+    samples: list[tuple[float, int | None]] = []
     x = lo
     while x <= hi:
         left = sum(1 for l in lines if l.x1 <= x)
         right = sum(1 for l in lines if l.x0 >= x)
-        cov: Optional[int] = None
+        cov: int | None = None
         if left >= min_side and right >= min_side:
             cov = sum(1 for l in lines if l.x0 < x < l.x1)
         samples.append((x, cov))
         x += step
 
-    candidates: List[Tuple[int, float, float]] = []
-    run_start: Optional[float] = None
-    run_cov: Optional[int] = None
+    candidates: list[tuple[int, float, float]] = []
+    run_start: float | None = None
+    run_cov: int | None = None
     last_x = lo
     for sx, cov in samples:
         if cov != run_cov:
@@ -179,7 +179,7 @@ def _find_column_split(lines: List[Line], page_width: float) -> Optional[float]:
     left_lines = [l for l in lines if l.x1 <= split_x]
     right_lines = [l for l in lines if l.x0 >= split_x]
 
-    def real_column(side: List[Line]) -> bool:
+    def real_column(side: list[Line]) -> bool:
         if len(side) < 3:
             return False
         dateish = sum(1 for l in side if _is_dateish(l.text))
@@ -190,7 +190,7 @@ def _find_column_split(lines: List[Line], page_width: float) -> Optional[float]:
     return split_x
 
 
-def order_page_lines(lines: List[Line], page_width: float) -> Tuple[List[Line], bool]:
+def order_page_lines(lines: list[Line], page_width: float) -> tuple[list[Line], bool]:
     """Trả về các dòng của 1 trang theo thứ tự đọc chuẩn + cờ bố cục 2 cột."""
     lines = [l for l in lines if l.text.strip()]
     if not lines:
@@ -216,7 +216,7 @@ def order_page_lines(lines: List[Line], page_width: float) -> Tuple[List[Line], 
     full = sorted([l for l in lines if l.column == "full"], key=lambda l: l.y0)
     cols = [l for l in lines if l.column != "full"]
 
-    ordered: List[Line] = []
+    ordered: list[Line] = []
     prev_y = -1e9
     boundaries = [l.y0 for l in full] + [1e9]
     fi = 0
@@ -236,8 +236,8 @@ def order_page_lines(lines: List[Line], page_width: float) -> Tuple[List[Line], 
 # ---------------------------------------------------------------------------
 # PDF điện tử
 # ---------------------------------------------------------------------------
-def lines_from_pdf_page(page: Any, page_index: int) -> List[Line]:
-    out: List[Line] = []
+def lines_from_pdf_page(page: Any, page_index: int) -> list[Line]:
+    out: list[Line] = []
     data = page.get_text("dict")
     for block in data.get("blocks", []):
         if block.get("type") != 0:
@@ -260,7 +260,7 @@ def lines_from_pdf_page(page: Any, page_index: int) -> List[Line]:
     return out
 
 
-def page_text_quality_ok(lines: List[Line]) -> bool:
+def page_text_quality_ok(lines: list[Line]) -> bool:
     """Tầng 2: trang có đủ chữ hợp lệ và không bị lỗi font hay không."""
     raw = "\n".join(l.text for l in lines)
     alnum = re.findall(r"[A-Za-z0-9À-ỹ]", raw)
@@ -287,12 +287,12 @@ def get_rapid_ocr() -> Any:
         from rapidocr_onnxruntime import RapidOCR  # type: ignore
 
         _RAPID_OCR_INSTANCE = RapidOCR()
-    except Exception:
+    except (ImportError, OSError, RuntimeError, ValueError):
         _RAPID_OCR_INSTANCE = None
     return _RAPID_OCR_INSTANCE
 
 
-def find_tesseract() -> Optional[str]:
+def find_tesseract() -> str | None:
     for c in ("/opt/homebrew/bin/tesseract", "/usr/local/bin/tesseract", shutil.which("tesseract") or ""):
         if c and os.path.exists(c):
             return c
@@ -303,29 +303,29 @@ _OCR_ICON_PREFIX_RE = re.compile(
     r"^(?:[©®™@€£¥§¶•·●▪◦○■□➢➤►▶✓✔+~*»«|\\/\[\](){}<>]|[0-9©@€()]{1,2}\)|\\[a-zA-Z])\s+"
 )
 
-_OCR_VN_FIXES: List[Tuple[re.Pattern, str]] = [
-    (re.compile(r"\bhitps://", re.I), "https://"),
-    (re.compile(r"\bhtips://", re.I), "https://"),
-    (re.compile(r"\bhttp5://", re.I), "https://"),
+_OCR_VN_FIXES: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bhitps://", re.IGNORECASE), "https://"),
+    (re.compile(r"\bhtips://", re.IGNORECASE), "https://"),
+    (re.compile(r"\bhttp5://", re.IGNORECASE), "https://"),
     (re.compile(r"^NGUYÊN\s+(?=[A-ZÀ-Ỹ]{2,})"), "NGUYỄN "),
     (re.compile(r"\bNguyen\s+Minh\s+Vuong\b"), "Nguyễn Minh Vương"),
     (re.compile(r"\bNguyên\s+Minh\s+Vương\b"), "Nguyễn Minh Vương"),
     (re.compile(r"\bSOL\s*:(?=\s*(?:MySQL|SQL|Oracle|PostgreSQL|Server))"), "SQL :"),
     (re.compile(r"\bNoSOL\s*:(?=\s*(?:MongoDB|Redis|Cassandra|Neo4j))"), "NoSQL :"),
     (re.compile(r"\bAl\b(?=\s*,\s*(?:AE|PR|PS|ML|DL|NLP))"), "AI"),
-    (re.compile(r"\bquỏn\s+lý\b", re.I), "quản lý"),
+    (re.compile(r"\bquỏn\s+lý\b", re.IGNORECASE), "quản lý"),
     (re.compile(r"\bQuan\s+ly\b"), "Quản lý"),
     (re.compile(r"\bquan\s+lý\b"), "quản lý"),
-    (re.compile(r"\bhiệu\s+quỏ\b", re.I), "hiệu quả"),
+    (re.compile(r"\bhiệu\s+quỏ\b", re.IGNORECASE), "hiệu quả"),
     (re.compile(r"\bmô\s+tỏ\b"), "mô tả"),
     (re.compile(r"\bMo\s+tỏ\b"), "Mô tả"),
     (re.compile(r"\bMô\s+tỏ\b"), "Mô tả"),
-    (re.compile(r"\bbdn\s+than\b", re.I), "bản thân"),
+    (re.compile(r"\bbdn\s+than\b", re.IGNORECASE), "bản thân"),
     (re.compile(r"\bphat\s+triển\b"), "phát triển"),
-    (re.compile(r"\bchuyên\s+nghiep\b", re.I), "chuyên nghiệp"),
-    (re.compile(r"\bcua\s+(?=công\s+ty|doanh\s+nghiệp)", re.I), "của "),
-    (re.compile(r"\bđóng\s+góp\s+vao\b", re.I), "đóng góp vào"),
-    (re.compile(r"\bsu\s+phát\s+triển\b", re.I), "sự phát triển"),
+    (re.compile(r"\bchuyên\s+nghiep\b", re.IGNORECASE), "chuyên nghiệp"),
+    (re.compile(r"\bcua\s+(?=công\s+ty|doanh\s+nghiệp)", re.IGNORECASE), "của "),
+    (re.compile(r"\bđóng\s+góp\s+vao\b", re.IGNORECASE), "đóng góp vào"),
+    (re.compile(r"\bsu\s+phát\s+triển\b", re.IGNORECASE), "sự phát triển"),
 ]
 
 
@@ -374,11 +374,11 @@ def _preprocess_png(png_bytes: bytes) -> bytes:
             gray = clahe.apply(gray)
         ok, buf = cv2.imencode(".png", gray)
         return buf.tobytes() if ok else png_bytes
-    except Exception:
+    except Exception:  # noqa: BLE001
         return png_bytes
 
 
-def _ocr_with_rapidocr(png_bytes: bytes, pt_per_px_x: float, pt_per_px_y: float, page_index: int) -> List[Line]:
+def _ocr_with_rapidocr(png_bytes: bytes, pt_per_px_x: float, pt_per_px_y: float, page_index: int) -> list[Line]:
     """Chạy mô hình Deep Learning PP-OCRv4 (DBNet + SVTR_LCNet) để lấy danh sách hộp dòng chính xác."""
     engine = get_rapid_ocr()
     if engine is None:
@@ -387,7 +387,7 @@ def _ocr_with_rapidocr(png_bytes: bytes, pt_per_px_x: float, pt_per_px_y: float,
         result, _ = engine(png_bytes)
         if not result:
             return []
-        lines: List[Line] = []
+        lines: list[Line] = []
         for box, raw_txt, score in result:
             text = _clean_ocr_line_text(str(raw_txt))
             if not text:
@@ -414,11 +414,11 @@ def _ocr_with_rapidocr(png_bytes: bytes, pt_per_px_x: float, pt_per_px_y: float,
                 )
             )
         return lines
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
-def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
+def ocr_page_lines(page: Any, page_index: int) -> list[Line]:
     """
     Pipeline OCR Lai Học Sâu (Hybrid PP-OCRv4 DBNet + Tesseract 5 LSTM vie+eng):
     1. Chuẩn hóa độ phân giải ảnh render sao cho cạnh dài ~2000px (tối ưu tốc độ ~0.8-1.5s/trang cả với PDF khổ lớn).
@@ -439,7 +439,7 @@ def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
         raw_png = pix.tobytes("png")
         pt_per_px_x = page_w / max(1.0, float(pix.width))
         pt_per_px_y = page_h / max(1.0, float(pix.height))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
     tess = find_tesseract()
@@ -456,6 +456,7 @@ def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
             tmp.flush()
             res = subprocess.run(
                 [tess, tmp.name, "stdout", "-l", "vie+eng", "--oem", "1", "--psm", "3", "tsv"],
+                check=False,
                 capture_output=True,
                 text=True,
                 timeout=25,
@@ -463,10 +464,10 @@ def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
             )
         if res.returncode != 0:
             return _ocr_with_rapidocr(raw_png, pt_per_px_x, pt_per_px_y, page_index)
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return _ocr_with_rapidocr(raw_png, pt_per_px_x, pt_per_px_y, page_index)
 
-    groups: Dict[Tuple[int, int, int], List[Dict[str, Any]]] = {}
+    groups: dict[tuple[int, int, int], list[dict[str, Any]]] = {}
     for row in res.stdout.splitlines()[1:]:
         cols = row.split("\t")
         if len(cols) < 12 or cols[0] != "5":
@@ -487,7 +488,7 @@ def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
         )
 
     # Tách mỗi dòng Tesseract thành các cụm từ độc lập nếu có khoảng trắng ngang lớn (chống nối cột trái - phải)
-    segments: List[List[Dict[str, Any]]] = []
+    segments: list[list[dict[str, Any]]] = []
     for words in groups.values():
         words.sort(key=lambda w: w["l"])
         heights = [w["h"] for w in words if w["h"] > 0]
@@ -502,7 +503,7 @@ def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
                 cur_seg.append(w)
         segments.append(cur_seg)
 
-    out: List[Line] = []
+    out: list[Line] = []
     for seg_words in segments:
         raw_line = " ".join(w["text"] for w in seg_words)
         text = _clean_ocr_line_text(raw_line)
@@ -541,17 +542,17 @@ def ocr_page_lines(page: Any, page_index: int) -> List[Line]:
 # ---------------------------------------------------------------------------
 # API chính cho PDF
 # ---------------------------------------------------------------------------
-def extract_pdf_lines(file_bytes: bytes) -> Tuple[List[Line], Dict[str, Any]]:
+def extract_pdf_lines(file_bytes: bytes) -> tuple[list[Line], dict[str, Any]]:
     import fitz  # type: ignore
 
     try:
         doc = fitz.open(stream=file_bytes, filetype="pdf")
     except Exception as exc:
         raise ValueError("QT-01: Tệp PDF bị hỏng hoặc không đúng định dạng PDF hợp lệ.") from exc
-    all_lines: List[Line] = []
+    all_lines: list[Line] = []
     two_col_any = False
-    ocr_pages: List[int] = []
-    ocr_confs: List[float] = []
+    ocr_pages: list[int] = []
+    ocr_confs: list[float] = []
     try:
         for idx, page in enumerate(doc):
             width = float(page.rect.width)
@@ -588,13 +589,13 @@ def extract_pdf_lines(file_bytes: bytes) -> Tuple[List[Line], Dict[str, Any]]:
 _W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
-def _docx_paragraph_line(par: Any, default_size: float = 11.0) -> Optional[Line]:
+def _docx_paragraph_line(par: Any, default_size: float = 11.0) -> Line | None:
     text = normalize_text(par.text or "")
     if not text:
         return None
     style_name = str(getattr(par.style, "name", "") or "").lower()
-    sizes: List[float] = []
-    bolds: List[bool] = []
+    sizes: list[float] = []
+    bolds: list[bool] = []
     for run in par.runs:
         if not run.text.strip():
             continue
@@ -614,8 +615,8 @@ def _docx_paragraph_line(par: Any, default_size: float = 11.0) -> Optional[Line]
     return Line(text=text, size=size, bold=bold)
 
 
-def extract_docx_lines(file_bytes: bytes) -> Tuple[List[Line], Dict[str, Any]]:
-    lines: List[Line] = []
+def extract_docx_lines(file_bytes: bytes) -> tuple[list[Line], dict[str, Any]]:
+    lines: list[Line] = []
     has_table = False
     docx_failed = False
     try:
@@ -653,7 +654,7 @@ def extract_docx_lines(file_bytes: bytes) -> Tuple[List[Line], Dict[str, Any]]:
             elif child.tag == _W_NS + "tbl":
                 has_table = True
                 walk_table(Table(child, document))
-    except Exception:
+    except Exception:  # noqa: BLE001
         docx_failed = True
         lines = []
 
@@ -664,8 +665,14 @@ def extract_docx_lines(file_bytes: bytes) -> Tuple[List[Line], Dict[str, Any]]:
 
         try:
             with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
-                root = ET.fromstring(zf.read("word/document.xml"))
-            xml_lines: List[Line] = []
+                info = zf.getinfo("word/document.xml")
+                if info.file_size > 10 * 1024 * 1024:
+                    raise ValueError("QT-01: Tệp XML trong DOCX vượt giới hạn an toàn.")
+                xml_raw = zf.read("word/document.xml")
+            if b"<!ENTITY" in xml_raw[:4096].upper() or b"<!DOCTYPE" in xml_raw[:4096].upper():
+                raise ValueError("QT-01: Từ chối tài liệu XML chứa khai báo thực thể ngoài.")
+            root = ET.fromstring(xml_raw)
+            xml_lines: list[Line] = []
             seen_texts = set()
             for p in root.iter(_W_NS + "p"):
                 txt = normalize_text("".join(t.text or "" for t in p.iter(_W_NS + "t")))
@@ -692,8 +699,8 @@ def extract_docx_lines(file_bytes: bytes) -> Tuple[List[Line], Dict[str, Any]]:
     }
 
 
-def lines_from_plain_text(text: str) -> List[Line]:
-    out: List[Line] = []
+def lines_from_plain_text(text: str) -> list[Line]:
+    out: list[Line] = []
     for i, raw in enumerate(normalize_text(text).splitlines()):
         t = raw.strip()
         if t:
@@ -701,8 +708,8 @@ def lines_from_plain_text(text: str) -> List[Line]:
     return out
 
 
-def lines_to_text(lines: List[Line], heading_flags: Optional[List[bool]] = None) -> str:
-    parts: List[str] = []
+def lines_to_text(lines: list[Line], heading_flags: list[bool] | None = None) -> str:
+    parts: list[str] = []
     for i, l in enumerate(lines):
         if heading_flags and heading_flags[i] and parts:
             parts.append("")

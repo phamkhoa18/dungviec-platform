@@ -15,15 +15,14 @@ import math
 import re
 import time
 from collections import Counter
-from typing import Dict, List, Any, Optional, Set
+from typing import Any
 
 from config import (
-    MODEL_DIR,
     BGE_M3_MODEL_NAME,
     MAX_CV_TOKENS,
     MAX_JD_TOKENS,
     MAX_TOTAL_TOKENS,
-    ID2LABEL,
+    MODEL_DIR,
 )
 from services.cv_structurer import fold, get_taxonomy
 from services.entity_extractor import (
@@ -33,8 +32,7 @@ from services.entity_extractor import (
     get_skill_aliases,
 )
 
-
-BILINGUAL_SKILL_MAP: Dict[str, List[str]] = {
+BILINGUAL_SKILL_MAP: dict[str, list[str]] = {
     "python": ["python", "python3"],
     "fastapi": ["fastapi", "fast api"],
     "django": ["django"],
@@ -78,7 +76,7 @@ BILINGUAL_SKILL_MAP: Dict[str, List[str]] = {
 }
 
 
-_COMPILED_SKILL_PATTERNS: Dict[str, List[re.Pattern]] = {
+_COMPILED_SKILL_PATTERNS: dict[str, list[re.Pattern]] = {
     canon: [
         re.compile(r"(?<![a-z0-9À-ỹ])" + re.escape(fold(a.lower())) + r"(?![a-z0-9À-ỹ])")
         for a in aliases
@@ -87,7 +85,7 @@ _COMPILED_SKILL_PATTERNS: Dict[str, List[re.Pattern]] = {
 }
 
 # Ánh xạ tên chuẩn trong skills_taxonomy.json về khóa nhóm của BILINGUAL_SKILL_MAP để tránh đếm trùng
-_TAX_TO_BILINGUAL_CANON: Dict[str, str] = {
+_TAX_TO_BILINGUAL_CANON: dict[str, str] = {
     "python": "python",
     "fastapi": "fastapi",
     "django": "django",
@@ -195,11 +193,11 @@ _DISCRETE_TAX_CATEGORIES = {
 
 _SKILL_STOPWORDS = {
     "ky", "nang", "kinh", "nghiem", "thanh", "thao", "su", "dung",
-    "biet", "co", "ban", "nang", "cao", "lam", "viec", "va", "voi",
+    "biet", "co", "ban", "cao", "lam", "viec", "va", "voi",
     "trong", "ve", "cac", "skills", "skill", "experience", "knowledge",
 }
 
-REQUIRED_SKILL_SYNONYMS: Dict[str, List[str]] = {
+REQUIRED_SKILL_SYNONYMS: dict[str, list[str]] = {
     "python": ["python", "python3", "fastapi", "django", "flask", "pytorch", "pandas", "scikit-learn"],
     "fastapi": ["fastapi", "fast api", "starlette", "pydantic", "uvicorn"],
     "javascript": ["javascript", "js", "es6", "ecmascript"],
@@ -225,17 +223,17 @@ REQUIRED_SKILL_SYNONYMS: Dict[str, List[str]] = {
 }
 
 
-def _folded_core_tokens(text: str) -> List[str]:
+def _folded_core_tokens(text: str) -> list[str]:
     return [
         t for t in re.findall(r"[a-z0-9+#\.]{2,}", fold(text or ""))
         if t not in _SKILL_STOPWORDS
     ]
 
 
-def _extract_cv_chunks(cv_text: str, max_chunks: int = 28) -> List[str]:
+def _extract_cv_chunks(cv_text: str, max_chunks: int = 28) -> list[str]:
     raw_parts = re.split(r"[\n\r;•●▪◦]+|(?<=[.!?])\s+", str(cv_text or ""))
-    chunks: List[str] = []
-    seen: Set[str] = set()
+    chunks: list[str] = []
+    seen: set[str] = set()
     for part in raw_parts:
         clean = re.sub(r"\s+", " ", part).strip(" \t-–—*|,")
         if len(clean) < 8:
@@ -264,7 +262,7 @@ def _is_discrete_hard_skill(req: str) -> bool:
 
 def _match_single_skill_token(
     token: str,
-    cv_skills_lower: Dict[str, str],
+    cv_skills_lower: dict[str, str],
     cv_lower_raw: str,
     cv_folded_raw: str = "",
 ) -> bool:
@@ -277,7 +275,7 @@ def _match_single_skill_token(
     if t_l == "văn phòng" and "tin học văn phòng" in cv_skills_lower:
         return True
 
-    candidates: List[str] = list(REQUIRED_SKILL_SYNONYMS.get(t_l, [t_l]))
+    candidates: list[str] = list(REQUIRED_SKILL_SYNONYMS.get(t_l, [t_l]))
     for alias in get_skill_aliases(token):
         if alias not in candidates:
             candidates.append(alias)
@@ -297,7 +295,7 @@ def _match_single_skill_token(
 
 def _skill_matches_cv(
     req: str,
-    cv_skills_lower: Dict[str, str],
+    cv_skills_lower: dict[str, str],
     cv_lower_raw: str,
     cv_folded_raw: str = "",
 ) -> bool:
@@ -312,9 +310,9 @@ def _skill_matches_cv(
     return False
 
 
-def extract_canonical_skills(text: str) -> Set[str]:
+def extract_canonical_skills(text: str) -> set[str]:
     folded = fold(str(text or "")).lower()
-    found: Set[str] = set()
+    found: set[str] = set()
     for canon, patterns in _COMPILED_SKILL_PATTERNS.items():
         for pat in patterns:
             if pat.search(folded):
@@ -339,15 +337,15 @@ def extract_experience_years_bilingual(text: str, default_when_missing: float = 
         r"kinh\s+nghiem\s*:?\s*(\d+(?:[\.,]\d+)?)\s*\+?\s*nam",
         r"(?:toi\s+thieu|it\s+nhat|tu|tren)\s+(\d+(?:[\.,]\d+)?)\s*\+?\s*nam(?:\s+kinh\s+nghiem)?",
     ]
-    vals: List[float] = []
+    vals: list[float] = []
     for p in patterns:
         for m in re.finditer(p, folded):
             try:
                 v = float(m.group(1).replace(",", "."))
                 if 0 < v <= 35:
                     vals.append(v)
-            except Exception:
-                pass
+            except ValueError:
+                continue
     if vals:
         return max(vals)
     fallback = float(extract_years_of_experience(text))
@@ -373,7 +371,7 @@ class BGEM3CVJDScorer:
         self.loaded_from_checkpoint = False
         self.checkpoint_mode = "bilingual_semantic_engine"
         self.model_status = "uninitialized"
-        self._emb_cache: Dict[str, Any] = {}
+        self._emb_cache: dict[str, Any] = {}
         self._try_load_checkpoint_head()
 
     def _has_bge_hybrid_checkpoint(self) -> bool:
@@ -398,8 +396,8 @@ class BGEM3CVJDScorer:
 
         try:
             import torch  # type: ignore
-            import torch.nn as nn  # type: ignore
             import torch.nn.functional as F  # type: ignore
+            from torch import nn  # type: ignore
 
             if torch.cuda.is_available():
                 self.device = "cuda"
@@ -499,7 +497,7 @@ class BGEM3CVJDScorer:
             self.model_status = (
                 f"Đã nạp thành công BAAI/bge-m3 + bge_m3_hybrid_head.pt từ {MODEL_DIR} trên {self.device.upper()}"
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.loaded_from_checkpoint = False
             self.model_status = f"Chế độ suy luận BGE-M3 Semantic & Lexical trực tiếp (Chi tiết: {exc})"
 
@@ -507,20 +505,20 @@ class BGEM3CVJDScorer:
         if self.backbone is not None and self.tokenizer is not None:
             return True
         try:
-            from transformers import AutoTokenizer, AutoModel  # type: ignore
+            from transformers import AutoModel, AutoTokenizer  # type: ignore
 
             try:
                 self.tokenizer = AutoTokenizer.from_pretrained(self.backbone_name, local_files_only=True)
                 self.backbone = AutoModel.from_pretrained(self.backbone_name, local_files_only=True).to(self.device)
-            except Exception:
+            except (OSError, ValueError, RuntimeError):
                 self.tokenizer = AutoTokenizer.from_pretrained(self.backbone_name)
                 self.backbone = AutoModel.from_pretrained(self.backbone_name).to(self.device)
             self.backbone.eval()
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
-    def get_status_info(self) -> Dict[str, Any]:
+    def get_status_info(self) -> dict[str, Any]:
         if not self.loaded_from_checkpoint and self._has_weight_files():
             self._try_load_checkpoint_head()
         return {
@@ -537,11 +535,11 @@ class BGEM3CVJDScorer:
         }
 
     @staticmethod
-    def _tokenize_words(text: str) -> List[str]:
+    def _tokenize_words(text: str) -> list[str]:
         return re.findall(r"[a-zA-Z0-9À-ỹ+#\.]+", (text or "").lower())
 
     @staticmethod
-    def _softmax(logits: List[float]) -> List[float]:
+    def _softmax(logits: list[float]) -> list[float]:
         max_l = max(logits)
         exps = [math.exp(x - max_l) for x in logits]
         total = sum(exps) or 1.0
@@ -580,7 +578,7 @@ class BGEM3CVJDScorer:
         self._emb_cache[cache_key] = (cls_emb, mean_emb, tok_count)
         return cls_emb, mean_emb, tok_count
 
-    def _encode_batch_bge(self, texts: List[str], max_tokens: int = 128):
+    def _encode_batch_bge(self, texts: list[str], max_tokens: int = 128):
         import torch  # type: ignore
         import torch.nn.functional as F  # type: ignore
 
@@ -616,17 +614,17 @@ class BGEM3CVJDScorer:
     def _match_jd_skills(
         self,
         cv_text: str,
-        jd_skill_list: List[str],
-        cv_all_skills: List[str],
-    ) -> tuple[List[str], List[str], float]:
+        jd_skill_list: list[str],
+        cv_all_skills: list[str],
+    ) -> tuple[list[str], list[str], float]:
         """Khớp kỹ năng JD theo 3 lớp: (1) Từ điển 173+ & đồng nghĩa không dấu, (2) Cụm từ lõi ngoài từ điển, (3) Open-Vocab BGE-M3."""
         cv_skills_lower = {canonicalize_skill(s).lower(): s for s in cv_all_skills}
         cv_lower_raw = (cv_text or "").lower()
         cv_folded_raw = fold(cv_lower_raw)
 
-        matched: List[str] = []
-        missing: List[str] = []
-        open_vocab_pending: List[str] = []
+        matched: list[str] = []
+        missing: list[str] = []
+        open_vocab_pending: list[str] = []
 
         for req in jd_skill_list:
             if _skill_matches_cv(req, cv_skills_lower, cv_lower_raw, cv_folded_raw):
@@ -642,8 +640,8 @@ class BGEM3CVJDScorer:
 
         chunks = _extract_cv_chunks(cv_text)
         chunk_tokens_list = [set(self._tokenize_words(fold(ch))) for ch in chunks]
-        still_pending: List[str] = []
-        partial_fallback: Dict[str, float] = {}
+        still_pending: list[str] = []
+        partial_fallback: dict[str, float] = {}
         partial_credit = 0.0
 
         # Lớp 2: Khớp cụm từ lõi bất biến thứ tự từ & bỏ dấu trên từng dòng CV
@@ -657,8 +655,7 @@ class BGEM3CVJDScorer:
             for ch_toks in chunk_tokens_list:
                 hit = sum(1 for t in core if t in ch_toks)
                 ratio = hit / len(core)
-                if ratio > best_tok_ratio:
-                    best_tok_ratio = ratio
+                best_tok_ratio = max(best_tok_ratio, ratio)
                 if (len(core) >= 2 and hit >= 2 and ratio >= 0.67) or (len(core) >= 3 and ratio >= 0.65) or (len(core) == 1 and hit == 1):
                     matched_core = True
                     break
@@ -713,7 +710,6 @@ class BGEM3CVJDScorer:
         exp_ratio: float,
     ):
         import torch  # type: ignore
-        import torch.nn.functional as F  # type: ignore
 
         if self._ensure_backbone_loaded():
             r_cls, r_mean, cv_tok_len = self._encode_single_bge(cv_text, MAX_CV_TOKENS)
@@ -777,12 +773,12 @@ class BGEM3CVJDScorer:
         self,
         cv_text: str,
         jd_text: str,
-        matched_skills: List[str],
-        missing_skills: List[str],
-        core_skills: Optional[List[str]] = None,
+        matched_skills: list[str],
+        missing_skills: list[str],
+        core_skills: list[str] | None = None,
         partial_skill_credit: float = 0.0,
         all_open_vocab: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         import torch  # type: ignore
         import torch.nn.functional as F  # type: ignore
 
@@ -973,10 +969,10 @@ class BGEM3CVJDScorer:
         self,
         cv_text: str,
         jd_text: str,
-        matched_skills: List[str],
-        missing_skills: List[str],
+        matched_skills: list[str],
+        missing_skills: list[str],
         partial_skill_credit: float = 0.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Fallback suy luận song ngữ Việt - Anh trực tiếp trên văn bản CV thật và JD thật (1024 tokens)
         nếu máy chủ chưa cài đặt đầy đủ thư viện PyTorch/Transformers.
@@ -1063,8 +1059,8 @@ class BGEM3CVJDScorer:
         self,
         cv_text: str,
         jd_text: str,
-        required_skills: Optional[List[str]] = None,
-    ) -> Dict[str, Any]:
+        required_skills: list[str] | None = None,
+    ) -> dict[str, Any]:
         start_time = time.perf_counter()
 
         if not self.loaded_from_checkpoint and self._has_weight_files():
@@ -1073,7 +1069,7 @@ class BGEM3CVJDScorer:
         cv_skills = extract_skills_from_text(cv_text, include_soft=False)
         cv_all_skills = extract_skills_from_text(cv_text, include_soft=True)
 
-        jd_skill_list: List[str] = []
+        jd_skill_list: list[str] = []
         if required_skills:
             for s in required_skills:
                 clean_s = s.strip()
@@ -1110,7 +1106,7 @@ class BGEM3CVJDScorer:
             )
             model_version = "bge-m3-bilingual-semantic-1024"
 
-        elapsed_ms = max(1, int(round((time.perf_counter() - start_time) * 1000)))
+        elapsed_ms = max(1, round((time.perf_counter() - start_time) * 1000))
         cv_exp_years = round(
             min(15.0, extract_experience_years_bilingual(cv_text, default_when_missing=0.0)), 1
         )

@@ -25,6 +25,7 @@ __pycache__/
 .venv/
 venv/
 .ipynb_checkpoints/
+.ruff_cache/
 
 # ── Trọng số mô hình lớn (> 100 MB giới hạn GitHub), giữ lại head BGE-M3 (~8.4 MB) ──
 # Xem ai-service/models/README.md để biết cách lấy / huấn luyện lại.
@@ -55,6 +56,7 @@ web/storage/media/*
 tailieuchuan/
 tailieubaocao_chuan/
 thamkhaonhomkhac/
+baocaoxong/
 filebaocao/
 file-diem/
 ketqua/

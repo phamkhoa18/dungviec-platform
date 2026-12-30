@@ -1,0 +1,13 @@
+[project]
+name = "dungviec-ai-service"
+version = "2.0.0"
+description = "Dich vu doc CV da bo cuc (PyMuPDF + OCR) va cham diem phu hop CV-JD song ngu BAAI/bge-m3"
+requires-python = ">=3.9"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+
+[tool.ruff.lint]
+# Python 3.9 + Pydantic v2 danh gia kieu runtime tren BaseModel nen giu Optional/Union thay cho toan tu |
+ignore = ["UP007", "UP045"]

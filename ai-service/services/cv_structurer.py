@@ -24,7 +24,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from statistics import median
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from services.layout_engine import Line
 
@@ -91,13 +91,13 @@ def smart_title(s: str) -> str:
     return " ".join(out)
 
 
-def _join_wrapped(lines: List[str]) -> List[str]:
+def _join_wrapped(lines: list[str]) -> list[str]:
     """Nối các dòng bị ngắt giữa câu (mô tả công việc, mục tiêu)."""
     joiners = {
         "of", "and", "the", "for", "to", "with", "in", "on", "at", "a", "an", "by", "from", "as", "or",
         "cua", "va", "cho", "voi", "cac", "nhung", "tai", "trong", "tren", "duoi", "theo", "ve", "de", "la",
     }
-    out: List[str] = []
+    out: list[str] = []
     for raw in lines:
         t = raw.strip()
         if not t:
@@ -130,16 +130,16 @@ class SkillEntry:
     name: str
     category: str
     type: str
-    aliases: List[str]
-    exact_only: List[str]
+    aliases: list[str]
+    exact_only: list[str]
 
 
 class SkillTaxonomy:
     def __init__(self, path: Path) -> None:
         data = json.loads(path.read_text(encoding="utf-8"))
-        self.entries: List[SkillEntry] = []
-        self.index: Dict[str, SkillEntry] = {}
-        self.infer_patterns: List[Tuple[re.Pattern, SkillEntry]] = []
+        self.entries: list[SkillEntry] = []
+        self.index: dict[str, SkillEntry] = {}
+        self.infer_patterns: list[tuple[re.Pattern, SkillEntry]] = []
         for raw in data.get("skills", []):
             aliases, exact = [], []
             for a in raw.get("aliases", []):
@@ -153,7 +153,7 @@ class SkillTaxonomy:
                     pat = re.compile(r"(?<![a-z0-9])" + re.escape(a) + r"(?![a-z0-9+#])")
                     self.infer_patterns.append((pat, entry))
 
-    def lookup(self, item: str) -> Optional[SkillEntry]:
+    def lookup(self, item: str) -> SkillEntry | None:
         k = key(re.sub(r"\(.*?\)", "", item))
         if not k:
             return None
@@ -170,9 +170,9 @@ class SkillTaxonomy:
                 return self.index[variant]
         return None
 
-    def infer(self, text: str, include_soft: bool = False) -> List[SkillEntry]:
+    def infer(self, text: str, include_soft: bool = False) -> list[SkillEntry]:
         t = fold(text)
-        found: List[SkillEntry] = []
+        found: list[SkillEntry] = []
         for pat, entry in self.infer_patterns:
             if entry in found or (entry.type == "soft" and not include_soft):
                 continue
@@ -187,14 +187,14 @@ def get_taxonomy() -> SkillTaxonomy:
 
 
 @lru_cache(maxsize=1)
-def get_locations() -> List[Dict[str, Any]]:
+def get_locations() -> list[dict[str, Any]]:
     return json.loads((DATA_DIR / "vn_locations.json").read_text(encoding="utf-8"))["provinces"]
 
 
 # ---------------------------------------------------------------------------
 # 2. Chia mục (Section Segmenter)
 # ---------------------------------------------------------------------------
-SECTION_HEADINGS: Dict[str, List[str]] = {
+SECTION_HEADINGS: dict[str, list[str]] = {
     "contact": [
         "thong tin ca nhan", "thong tin lien he", "lien he", "thong tin", "contact", "contacts", "contact information",
         "contact info", "personal information", "personal info", "personal details", "personal profile", "ho so ca nhan",
@@ -247,14 +247,14 @@ SECTION_HEADINGS: Dict[str, List[str]] = {
     "interests": ["so thich", "interests", "hobbies", "hobby"],
     "references": ["nguoi tham chieu", "nguoi gioi thieu", "tham chieu", "references", "reference", "referees"],
 }
-_HEADING_LOOKUP: Dict[str, str] = {}
+_HEADING_LOOKUP: dict[str, str] = {}
 for _sec, _phrases in SECTION_HEADINGS.items():
     for _p in _phrases:
         _HEADING_LOOKUP[_p] = _sec
 _HEADING_PHRASES_SORTED = sorted(_HEADING_LOOKUP.keys(), key=len, reverse=True)
 
 
-def _match_single_heading(text: str) -> Optional[Tuple[str, bool]]:
+def _match_single_heading(text: str) -> tuple[str, bool] | None:
     t = re.sub(r"\(.*?\)", " ", text)
     k = key(t)
     k = re.sub(r"^[0-9ivx]+[.)]\s*", "", k)
@@ -266,13 +266,12 @@ def _match_single_heading(text: str) -> Optional[Tuple[str, bool]]:
     if len(words) > 6:
         return None
     for p in _HEADING_PHRASES_SORTED:
-        if k.startswith(p + " ") or k.startswith(p + " &") or k.startswith(p + "/"):
-            if len(words) <= len(p.split()) + 3:
-                return _HEADING_LOOKUP[p], False
+        if k.startswith((p + " ", p + " &", p + "/")) and len(words) <= len(p.split()) + 3:
+            return _HEADING_LOOKUP[p], False
     return None
 
 
-def match_heading_phrase(text: str) -> Optional[Tuple[str, bool]]:
+def match_heading_phrase(text: str) -> tuple[str, bool] | None:
     """Trả về (tên mục, khớp_chính_xác) nếu dòng là một tiêu đề mục (hỗ trợ cả tiêu đề song ngữ 'A / B')."""
     direct = _match_single_heading(text)
     if direct:
@@ -294,39 +293,39 @@ def match_heading_phrase(text: str) -> Optional[Tuple[str, bool]]:
 class Section:
     name: str
     title: str = ""
-    lines: List[Line] = field(default_factory=list)
+    lines: list[Line] = field(default_factory=list)
 
 
 @dataclass
 class Segmented:
-    sections: List[Section]
-    heading_flags: List[bool]
-    inline_values: Dict[str, List[str]]
+    sections: list[Section]
+    heading_flags: list[bool]
+    inline_values: dict[str, list[str]]
     median_size: float
 
-    def get(self, name: str) -> List[Line]:
-        out: List[Line] = []
+    def get(self, name: str) -> list[Line]:
+        out: list[Line] = []
         for s in self.sections:
             if s.name == name:
                 out.extend(s.lines)
         return out
 
-    def names(self) -> List[str]:
-        seen: List[str] = []
+    def names(self) -> list[str]:
+        seen: list[str] = []
         for s in self.sections:
             if s.name not in seen and s.lines:
                 seen.append(s.name)
         return seen
 
 
-def segment(lines: List[Line]) -> Segmented:
+def segment(lines: list[Line]) -> Segmented:
     sizes = [l.size for l in lines if l.text.strip()]
     med = median(sizes) if sizes else 11.0
-    sections: List[Section] = [Section("header")]
-    flags: List[bool] = []
-    inline: Dict[str, List[str]] = {}
-    last_by_column: Dict[Tuple[int, str], str] = {}
-    prev_line: Optional[Line] = None
+    sections: list[Section] = [Section("header")]
+    flags: list[bool] = []
+    inline: dict[str, list[str]] = {}
+    last_by_column: dict[tuple[int, str], str] = {}
+    prev_line: Line | None = None
 
     for ln in lines:
         text = ln.text.strip()
@@ -348,11 +347,12 @@ def segment(lines: List[Line]) -> Segmented:
             ends_colon = text.endswith((":", "："))
             upper = is_upper_text(re.sub(r"\(.*?\)", " ", text))
             styled_signal = ln.bold or upper or ln.size >= med + 0.8
-            if styled_signal and (not ends_colon or ln.bold or upper):
+            if styled_signal and (not ends_colon or ln.bold or upper) or (
+                exact
+                and not (current == "experience" and sec == "projects")
+                and (ends_colon or not ln.styled or len(text.split()) <= 3)
+            ):
                 is_heading = True
-            elif exact and not (current == "experience" and sec == "projects"):
-                if ends_colon or not ln.styled or len(text.split()) <= 3:
-                    is_heading = True
         else:
             # Nhãn mục nội tuyến: "Technical Skills: AutoCAD, Excel" / "Education: Bachelor of ..."
             mm = re.match(r"^\s*([^:：]{3,40})[:：]\s*(.+)$", text)
@@ -397,7 +397,7 @@ _RANGE_RE = re.compile(
 _SINGLE_PRESENT_RE = re.compile(rf"(?:since|tu|from)\s+({_DATE_PAT})")
 
 
-def parse_date(token: str) -> Optional[Tuple[int, int, str]]:
+def parse_date(token: str) -> tuple[int, int, str] | None:
     """Trả về (năm, tháng, độ_chính_xác 'month'|'year'|'present')."""
     t = fold(token).strip()
     if re.fullmatch(_PRESENT_PAT, t):
@@ -418,7 +418,7 @@ def parse_date(token: str) -> Optional[Tuple[int, int, str]]:
     return year, 1, "year"
 
 
-def find_ranges(text: str) -> List[Dict[str, Any]]:
+def find_ranges(text: str) -> list[dict[str, Any]]:
     f = fold(text)
     out = []
     for m in _RANGE_RE.finditer(f):
@@ -432,13 +432,13 @@ def find_ranges(text: str) -> List[Dict[str, Any]]:
     return out
 
 
-def _fmt_date(d: Tuple[int, int, str]) -> Optional[str]:
+def _fmt_date(d: tuple[int, int, str]) -> str | None:
     if d[2] == "present":
         return None
     return f"{d[0]:04d}-{d[1]:02d}" if d[2] == "month" else f"{d[0]:04d}"
 
 
-def _duration_months(s: Tuple[int, int, str], e: Tuple[int, int, str]) -> int:
+def _duration_months(s: tuple[int, int, str], e: tuple[int, int, str]) -> int:
     if s[2] == "year" and e[2] in ("year", "present"):
         months = (e[0] - s[0]) * 12 + (e[1] if e[2] == "present" else 0)
         return max(6, months)
@@ -447,14 +447,14 @@ def _duration_months(s: Tuple[int, int, str], e: Tuple[int, int, str]) -> int:
     return max(1, (e[0] * 12 + end_month) - (s[0] * 12 + start_month) + 1)
 
 
-def _month_index(d: Tuple[int, int, str], is_end: bool) -> int:
+def _month_index(d: tuple[int, int, str], is_end: bool) -> int:
     if d[2] == "year":
         # "2021 - 2023" được hiểu là 01/2021 -> 12/2022 (24 tháng), tránh cộng dư 12 tháng
         return d[0] * 12 + (0 if is_end else 1)
     return d[0] * 12 + d[1]
 
 
-def union_months(intervals: List[Tuple[int, int]]) -> int:
+def union_months(intervals: list[tuple[int, int]]) -> int:
     if not intervals:
         return 0
     intervals = sorted(intervals)
@@ -470,7 +470,7 @@ def union_months(intervals: List[Tuple[int, int]]) -> int:
     return total
 
 
-def _remove_span(text: str, span: Tuple[int, int]) -> str:
+def _remove_span(text: str, span: tuple[int, int]) -> str:
     out = text[: span[0]] + " " + text[span[1]:]
     out = re.sub(r"[\(\[]\s*[\)\]]", " ", out)
     out = re.sub(r"(?i)^\s*(?:thời\s*gian|thoi\s*gian|time|period|duration|date|năm|nam|từ|tu|from)\s*[:：\-–]?\s*", "", out.strip())
@@ -483,7 +483,7 @@ def _remove_span(text: str, span: Tuple[int, int]) -> str:
 # ---------------------------------------------------------------------------
 # 4. Thông tin cá nhân
 # ---------------------------------------------------------------------------
-_LABELS: List[Tuple[str, str]] = [
+_LABELS: list[tuple[str, str]] = [
     ("full_name", r"ho va ten|ho ten|ho & ten|full name|fullname|candidate name|ten ung vien"),
     ("phone", r"so dien thoai|dien thoai|di dong|sdt|mobile phone|mobile|phone number|phone|tel|hotline|zalo"),
     ("email", r"e-mail|email|mail"),
@@ -503,7 +503,7 @@ _LABEL_RE = re.compile(
 )
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,10}")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?84|0)[\s.\-]?\(?\d{1,3}\)?(?:[\s.\-]?\d){7,9}(?!\d)")
-_URL_RE = re.compile(r"(?:https?://|www\.)[^\s|,;]+|(?:linkedin\.com|github\.com|behance\.net|dribbble\.com)/[^\s|,;]+", re.I)
+_URL_RE = re.compile(r"(?:https?://|www\.)[^\s|,;]+|(?:linkedin\.com|github\.com|behance\.net|dribbble\.com)/[^\s|,;]+", re.IGNORECASE)
 
 _NAME_STOP = {
     "curriculum", "vitae", "resume", "cv", "profile", "contact", "summary", "objective", "experience", "education",
@@ -556,9 +556,9 @@ _STANDALONE_LABEL_RE = re.compile(
 )
 
 
-def parse_labels(lines: List[Line]) -> Dict[str, Tuple[str, int]]:
+def parse_labels(lines: list[Line]) -> dict[str, tuple[str, int]]:
     """Đọc các cặp 'Nhãn: Giá trị' (nhiều cặp trên 1 dòng hoặc Nhãn trên 1 dòng và Giá trị ở dòng kế tiếp)."""
-    found: Dict[str, Tuple[str, int]] = {}
+    found: dict[str, tuple[str, int]] = {}
     for idx, ln in enumerate(lines):
         text = ln.text.strip()
         f = fold(text)
@@ -587,7 +587,7 @@ def parse_labels(lines: List[Line]) -> Dict[str, Tuple[str, int]]:
     return found
 
 
-def _parse_dob(value: str) -> Optional[str]:
+def _parse_dob(value: str) -> str | None:
     v = fold(value)
     m = re.search(r"(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*((?:19|20)\d{2})", v)
     if m:
@@ -603,7 +603,7 @@ def _parse_dob(value: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def _normalize_phone(raw: str) -> Optional[str]:
+def _normalize_phone(raw: str) -> str | None:
     digits = re.sub(r"\D", "", raw)
     if digits.startswith("840") and len(digits) == 12:
         digits = digits[2:]
@@ -616,7 +616,7 @@ def _normalize_phone(raw: str) -> Optional[str]:
     return None
 
 
-def detect_city(text: str) -> Optional[str]:
+def detect_city(text: str) -> str | None:
     if not text:
         return None
     f = " " + re.sub(r"[^a-z0-9.\s]", " ", fold(text)) + " "
@@ -635,14 +635,14 @@ def detect_city(text: str) -> Optional[str]:
     return None
 
 
-def extract_personal(seg: Segmented, all_lines: List[Line], file_name: str) -> Tuple[Dict[str, Any], Dict[str, float], Dict[str, int]]:
-    conf: Dict[str, float] = {}
-    personal: Dict[str, Any] = {
+def extract_personal(seg: Segmented, all_lines: list[Line], file_name: str) -> tuple[dict[str, Any], dict[str, float], dict[str, int]]:
+    conf: dict[str, float] = {}
+    personal: dict[str, Any] = {
         "full_name": None, "headline": None, "email": None, "phone": None, "date_of_birth": None,
         "gender": None, "address": None, "city": None, "nationality": None,
         "links": {"linkedin": None, "github": None, "portfolio": None, "other": []},
     }
-    used_idx: Dict[str, int] = {}
+    used_idx: dict[str, int] = {}
 
     header_lines = seg.get("header") + seg.get("contact")
     page0 = [l for l in all_lines if l.page == 0]
@@ -657,9 +657,9 @@ def extract_personal(seg: Segmented, all_lines: List[Line], file_name: str) -> T
             labels.pop(k_url)
 
     # --- Họ tên ---
-    name: Optional[str] = None
-    name_end_idx: Optional[int] = None
-    inline_headline: Optional[str] = None
+    name: str | None = None
+    name_end_idx: int | None = None
+    inline_headline: str | None = None
     if "full_name" in labels and _valid_name(labels["full_name"][0]):
         name = _format_name(labels["full_name"][0])
         conf["full_name"] = 0.92
@@ -883,8 +883,8 @@ _ROLE_KW = re.compile(
     r"trinh duoc vien|chef|dau bep|auditor|kiem toan|purchasing|buyer|mua hang|thu mua|merchandiser|"
     r"translator|interpreter|lawyer|luat su|phap che|recruiter|tuyen dung|copywriter|editor|teller|giao dich vien)\b"
 )
-_POSITION_LABEL = re.compile(r"^\s*(?:position|role|title|job title|vi tri|chuc vu|chuc danh|vai tro)\s*[:：]\s*", re.I)
-_COMPANY_LABEL = re.compile(r"^\s*(?:company|cong ty|noi lam viec|employer|don vi)\s*[:：]\s*", re.I)
+_POSITION_LABEL = re.compile(r"^\s*(?:position|role|title|job title|vi tri|chuc vu|chuc danh|vai tro)\s*[:：]\s*", re.IGNORECASE)
+_COMPANY_LABEL = re.compile(r"^\s*(?:company|cong ty|noi lam viec|employer|don vi)\s*[:：]\s*", re.IGNORECASE)
 _MARKER_RE = re.compile(
     r"^\s*(scope of works?|responsibilit(?:y|ies)|key responsibilities|duties|main tasks|job description|"
     r"mo ta cong viec|mo ta|cong viec|nhiem vu|trach nhiem|cong viec chinh|description|"
@@ -903,9 +903,9 @@ def _title_like(ln: Line) -> bool:
     return ln.bold or is_upper_text(t)
 
 
-def _classify_parts(parts: List[str]) -> Tuple[Optional[str], Optional[str]]:
+def _classify_parts(parts: list[str]) -> tuple[str | None, str | None]:
     company, position = None, None
-    rest: List[str] = []
+    rest: list[str] = []
     for p in parts:
         fp = fold(p)
         if company is None and _COMPANY_KW.search(fp) and not (_ROLE_KW.search(fp) and not re.search(r"cong ty|company|ltd|jsc|tnhh|corp", fp)):
@@ -922,7 +922,7 @@ def _classify_parts(parts: List[str]) -> Tuple[Optional[str], Optional[str]]:
     return company, position
 
 
-def _split_outside_parens(text: str) -> List[str]:
+def _split_outside_parens(text: str) -> list[str]:
     """Tách chuỗi theo '|', ' - ', ' – ', ' — ', ' at ', ' tại ' nhưng KHÔNG cắt bên trong ngoặc tròn (...)."""
     masked = list(text)
     depth = 0
@@ -937,7 +937,7 @@ def _split_outside_parens(text: str) -> List[str]:
     spans = [m.span() for m in re.finditer(r"\s*\|\s*|\s+[–—]\s+|\s+-\s+|\s+at\s+|\s+tai\s+", fold(m_str))]
     if not spans:
         return [text.strip()] if text.strip() else []
-    parts: List[str] = []
+    parts: list[str] = []
     last = 0
     for s, e in spans:
         seg = text[last:s].strip()
@@ -962,19 +962,19 @@ def _header_candidate_above_date(ln: Line) -> bool:
     return bool(_COMPANY_KW.search(ft) or _ROLE_KW.search(ft))
 
 
-def extract_experiences(lines: List[Line], tax: SkillTaxonomy) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def extract_experiences(lines: list[Line], tax: SkillTaxonomy) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if not lines:
         return [], []
-    date_idx: List[Tuple[int, Dict[str, Any]]] = []
+    date_idx: list[tuple[int, dict[str, Any]]] = []
     for i, ln in enumerate(lines):
         r = find_ranges(ln.text)
         if r:
             date_idx.append((i, r[0]))
     if not date_idx:
         # Fallback cho CV liệt kê kinh nghiệm nhưng không ghi mốc năm (ví dụ: "ACE HOME CENTER VN | -")
-        undated_entries: List[Dict[str, Any]] = []
-        cur_header: List[str] = []
-        cur_desc: List[str] = []
+        undated_entries: list[dict[str, Any]] = []
+        cur_header: list[str] = []
+        cur_desc: list[str] = []
 
         def flush_undated() -> None:
             if not cur_header and not cur_desc:
@@ -1019,7 +1019,7 @@ def extract_experiences(lines: List[Line], tax: SkillTaxonomy) -> Tuple[List[Dic
         return undated_entries, []
 
     # Xác định dòng bắt đầu mỗi mục (gồm các dòng tiêu đề ngay phía trên dòng thời gian)
-    starts: List[int] = []
+    starts: list[int] = []
     prev_date = -1
     for i, _ in date_idx:
         s = i
@@ -1034,8 +1034,8 @@ def extract_experiences(lines: List[Line], tax: SkillTaxonomy) -> Tuple[List[Dic
         starts.append(s)
         prev_date = i
 
-    entries: List[Dict[str, Any]] = []
-    projects: List[Dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
+    projects: list[dict[str, Any]] = []
     for n, (i, rng) in enumerate(date_idx):
         s = starts[n]
         e = starts[n + 1] if n + 1 < len(starts) else len(lines)
@@ -1050,12 +1050,12 @@ def extract_experiences(lines: List[Line], tax: SkillTaxonomy) -> Tuple[List[Dic
             header_parts.append(strip_bullet(date_remainder))
         header_text = " ".join(p for p in header_parts if p).strip(" -–|:")
 
-        company: Optional[str] = None
-        position: Optional[str] = None
-        desc_raw: List[str] = []
-        techs: List[str] = []
+        company: str | None = None
+        position: str | None = None
+        desc_raw: list[str] = []
+        techs: list[str] = []
         mode = "desc"
-        current_project: Optional[Dict[str, Any]] = None
+        current_project: dict[str, Any] | None = None
 
         for k, ln in enumerate(body):
             t = ln.text.strip()
@@ -1086,14 +1086,21 @@ def extract_experiences(lines: List[Line], tax: SkillTaxonomy) -> Tuple[List[Dic
                     desc_raw.append(t)
                 continue
             # 1–2 dòng ngắn ngay sau tiêu đề có thể là vị trí / công ty (định dạng không có nhãn)
-            if k < 2 and not desc_raw and (position is None or company is None) and len(t.split()) <= 9 and not t.endswith(".") and not _BULLET_RE.match(t):
-                if (position is None and _ROLE_KW.search(ft)) or (company is None and _COMPANY_KW.search(ft)) or _title_like(ln):
-                    header_parts.append(t)
-                    continue
+            if (
+                k < 2
+                and not desc_raw
+                and (position is None or company is None)
+                and len(t.split()) <= 9
+                and not t.endswith(".")
+                and not _BULLET_RE.match(t)
+                and ((position is None and _ROLE_KW.search(ft)) or (company is None and _COMPANY_KW.search(ft)) or _title_like(ln))
+            ):
+                header_parts.append(t)
+                continue
             desc_raw.append(t)
 
         if company is None or position is None:
-            parts: List[str] = []
+            parts: list[str] = []
             for p in header_parts:
                 parts.extend(_split_outside_parens(p))
             if position is not None:
@@ -1112,7 +1119,7 @@ def extract_experiences(lines: List[Line], tax: SkillTaxonomy) -> Tuple[List[Dic
         start, end = rng["start"], rng["end"]
         description = _join_wrapped(desc_raw)
         entry_text = " ".join([company or "", position or ""] + description)
-        techs_norm: List[str] = []
+        techs_norm: list[str] = []
         for tname in techs:
             entry = tax.lookup(tname)
             nm = entry.name if entry else tname
@@ -1148,7 +1155,7 @@ _SCHOOL_KW = re.compile(
     r"thpt|high school|trung cap|vien dai hoc|hcmute|hcmus|hcmut|uit|ueh|ftu|neu|rmit|fpt university|ptit|hust|"
     r"uet|tdtu|iuh|hutech|huflit|uef|vlu|bkhn|bkdn)\b"
 )
-_DEGREE_MAP: List[Tuple[str, str, int]] = [
+_DEGREE_MAP: list[tuple[str, str, int]] = [
     (r"\b(ph\.?d|doctor|doctorate|tien si)\b", "Tiến sĩ", 6),
     (r"\b(master|m\.?sc|mba|m\.?eng|thac si|cao hoc)\b", "Thạc sĩ", 5),
     (r"\b(engineer(?:ing)? degree|b\.?eng|ky su)\b", "Kỹ sư", 4),
@@ -1161,7 +1168,7 @@ _PURSUING_RE = re.compile(r"\b(currently|pursuing|ongoing|expected|du kien|dang 
 _GPA_RE = re.compile(r"(?:gpa|cpa|diem trung binh|dtb|diem tb)\s*[:\-]?\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:/\s*(\d{1,2}(?:[.,]\d)?))?")
 
 
-def _degree_of(text: str) -> Tuple[Optional[str], int]:
+def _degree_of(text: str) -> tuple[str | None, int]:
     f = fold(text)
     for pat, label, rank in _DEGREE_MAP:
         if re.search(pat, f):
@@ -1169,11 +1176,11 @@ def _degree_of(text: str) -> Tuple[Optional[str], int]:
     return None, 0
 
 
-def extract_educations(lines: List[Line], inline_values: List[str]) -> List[Dict[str, Any]]:
-    groups: List[Dict[str, Any]] = []
-    cur: Optional[Dict[str, Any]] = None
+def extract_educations(lines: list[Line], inline_values: list[str]) -> list[dict[str, Any]]:
+    groups: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
     school_open = False
-    all_items: List[Tuple[str, Optional[Line]]] = [(l.text.strip(), l) for l in lines] + [(v, None) for v in inline_values]
+    all_items: list[tuple[str, Line | None]] = [(l.text.strip(), l) for l in lines] + [(v, None) for v in inline_values]
 
     for text, ln in all_items:
         if not text:
@@ -1196,12 +1203,16 @@ def extract_educations(lines: List[Line], inline_values: List[str]) -> List[Dict
             groups.append({"school_parts": [school] if school else [], "details": [p for p in pieces if p != school]})
             cur, school_open = groups[-1], False
             continue
-        if has_school and (cur is None or cur["school_parts"]) and not (school_open and upper and not find_ranges(text)):
-            if not re.search(r"\b(bachelor|master|cu nhan|ky su|nganh|major|chuyen nganh)\b", ft) or not cur:
-                cur = {"school_parts": [text], "details": []}
-                groups.append(cur)
-                school_open = True
-                continue
+        if (
+            has_school
+            and (cur is None or cur["school_parts"])
+            and not (school_open and upper and not find_ranges(text))
+            and (not re.search(r"\b(bachelor|master|cu nhan|ky su|nganh|major|chuyen nganh)\b", ft) or not cur)
+        ):
+            cur = {"school_parts": [text], "details": []}
+            groups.append(cur)
+            school_open = True
+            continue
         if cur is not None and school_open and upper and len(text.split()) <= 7 and not find_ranges(text) and not _GPA_RE.search(ft):
             cur["school_parts"].append(text)
             continue
@@ -1215,7 +1226,7 @@ def extract_educations(lines: List[Line], inline_values: List[str]) -> List[Dict
         cur["details"].append(text)
         school_open = False
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for g in groups:
         school_raw = " ".join(g["school_parts"]).strip()
         details = _join_wrapped(g["details"])
@@ -1296,9 +1307,9 @@ def extract_educations(lines: List[Line], inline_values: List[str]) -> List[Dict
 # ---------------------------------------------------------------------------
 # 7. Kỹ năng
 # ---------------------------------------------------------------------------
-def _skill_lines(lines: List[Line]) -> List[str]:
+def _skill_lines(lines: list[Line]) -> list[str]:
     """Gộp dòng nối tiếp: 'UI Library: , Ant Design,' + 'Shadcn' -> 1 dòng."""
-    out: List[str] = []
+    out: list[str] = []
     prev_has_cat = False
     for ln in lines:
         t = strip_bullet(ln.text.strip())
@@ -1313,7 +1324,7 @@ def _skill_lines(lines: List[Line]) -> List[str]:
     return out
 
 
-def _split_items(text: str) -> Tuple[Optional[str], List[str]]:
+def _split_items(text: str) -> tuple[str | None, list[str]]:
     category = None
     m = re.match(r"^\s*([^:：,]{2,40})[:：]\s*(.*)$", text)
     if m and len(m.group(1).split()) <= 5:
@@ -1323,7 +1334,7 @@ def _split_items(text: str) -> Tuple[Optional[str], List[str]]:
     items = []
     for p in parts:
         p = strip_bullet(p).strip(" .-–:")
-        p = re.sub(r"\s*\((?:basic|intermediate|advanced|cơ bản|khá|tốt|thành thạo|[^)]*năm|[^)]*years?)\)\s*$", "", p, flags=re.I)
+        p = re.sub(r"\s*\((?:basic|intermediate|advanced|cơ bản|khá|tốt|thành thạo|[^)]*năm|[^)]*years?)\)\s*$", "", p, flags=re.IGNORECASE)
         if p and len(p) <= 60:
             items.append(p)
     return category, items
@@ -1336,9 +1347,9 @@ _NON_SKILL_ITEM_RE = re.compile(
 )
 
 
-def extract_skills(seg: Segmented, tax: SkillTaxonomy, infer_text: str) -> List[Dict[str, Any]]:
-    skills: List[Dict[str, Any]] = []
-    seen: Dict[str, int] = {}
+def extract_skills(seg: Segmented, tax: SkillTaxonomy, infer_text: str) -> list[dict[str, Any]]:
+    skills: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
 
     def add(name: str, category: str, typ: str, source: str, raw: str, conf: float) -> None:
         k = key(name)
@@ -1381,9 +1392,9 @@ def extract_skills(seg: Segmented, tax: SkillTaxonomy, infer_text: str) -> List[
 _PROJECT_LABEL = re.compile(r"^\s*(description|mo ta|role|vai tro|technolog(?:y|ies)|tech stack|cong nghe|link|github|demo|team size|quy mo|thoi gian|time)\s*[:：]\s*(.*)$")
 
 
-def extract_projects(lines: List[Line], tax: SkillTaxonomy) -> List[Dict[str, Any]]:
-    projects: List[Dict[str, Any]] = []
-    cur: Optional[Dict[str, Any]] = None
+def extract_projects(lines: list[Line], tax: SkillTaxonomy) -> list[dict[str, Any]]:
+    projects: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
     for ln in lines:
         t = ln.text.strip()
         ft = fold(t)
@@ -1392,7 +1403,7 @@ def extract_projects(lines: List[Line], tax: SkillTaxonomy) -> List[Dict[str, An
             label, val = lm.group(1), t[len(t) - len(lm.group(2)):].strip()
             if label in ("role", "vai tro"):
                 cur["role"] = val
-            elif label.startswith("tech") or label.startswith("cong nghe"):
+            elif label.startswith(("tech", "cong nghe")):
                 cur["technologies"].extend(x.strip() for x in re.split(r"[,;|]|\s/\s", val) if x.strip())
             elif label in ("link", "github", "demo"):
                 cur["link"] = val
@@ -1423,7 +1434,7 @@ def extract_projects(lines: List[Line], tax: SkillTaxonomy) -> List[Dict[str, An
             continue
         cur["description"] = (cur["description"] + " " + strip_bullet(t)).strip()
     for p in projects:
-        names: List[str] = []
+        names: list[str] = []
         for tname in p["technologies"]:
             e = tax.lookup(tname)
             nm2 = e.name if e else tname
@@ -1436,7 +1447,7 @@ def extract_projects(lines: List[Line], tax: SkillTaxonomy) -> List[Dict[str, An
     return projects
 
 
-_CERT_PATTERNS: List[Tuple[str, str, Optional[str]]] = [
+_CERT_PATTERNS: list[tuple[str, str, str | None]] = [
     ("TOEIC", r"toeic(?:\s*(?:l&r|lr|listening\s*&?\s*reading|s&w|certificate|score|cert))?[^\d\n]{0,25}(\d{2,3})(?!\d)", "Tiếng Anh"),
     ("IELTS", r"ielts(?:\s*(?:academic|general|certificate|score|overall|band))?[^\d\n]{0,25}(\d(?:[.,][05])?)(?![\d])", "Tiếng Anh"),
     ("TOEFL", r"toefl(?:\s*(?:ibt|itp|pbt))?[^\d\n]{0,20}(\d{2,3})", "Tiếng Anh"),
@@ -1477,15 +1488,15 @@ _LANG_NAMES = [
 ]
 
 
-def extract_certs_and_languages(seg: Segmented, full_text: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    certs: List[Dict[str, Any]] = []
-    langs: List[Dict[str, Any]] = []
+def extract_certs_and_languages(seg: Segmented, full_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    certs: list[dict[str, Any]] = []
+    langs: list[dict[str, Any]] = []
     cert_lines = [l.text for l in seg.get("certifications")] + seg.inline_values.get("certifications", [])
     lang_lines = [l.text for l in seg.get("languages")] + seg.inline_values.get("languages", [])
     award_lines = [l.text for l in seg.get("awards")]
     scan_lines = cert_lines + lang_lines + award_lines + full_text.splitlines()
 
-    def add_cert(name: str, score: Optional[str], year: Optional[str], raw: str) -> None:
+    def add_cert(name: str, score: str | None, year: str | None, raw: str) -> None:
         for c in certs:
             if fold(c["name"]) == fold(name) and (c["score"] == score or not score):
                 if year and not c["year"]:
@@ -1545,14 +1556,14 @@ _EDU_LEGACY = {
 }
 
 
-def structure_cv(lines: List[Line], file_name: str = "") -> Dict[str, Any]:
+def structure_cv(lines: list[Line], file_name: str = "") -> dict[str, Any]:
     tax = get_taxonomy()
 
     seg = segment(lines)
     full_text = "\n".join(l.text for l in lines)
-    warnings: List[str] = []
+    warnings: list[str] = []
 
-    personal, conf, used_label_idx = extract_personal(seg, lines, file_name)
+    personal, conf, _used_label_idx = extract_personal(seg, lines, file_name)
 
     # Mục tiêu / tóm tắt
     summary_lines = [l.text for l in seg.get("summary")]
@@ -1560,7 +1571,7 @@ def structure_cv(lines: List[Line], file_name: str = "") -> Dict[str, Any]:
         header = seg.get("header")
         name_key = fold(personal["full_name"] or "~")
         headline_key = fold(personal["headline"] or "~")
-        cand_hdr: List[str] = []
+        cand_hdr: list[str] = []
         for l in header:
             t = l.text.strip()
             ft = fold(t)
@@ -1619,7 +1630,7 @@ def structure_cv(lines: List[Line], file_name: str = "") -> Dict[str, Any]:
             claimed = float((m.group(1) or m.group(2)).replace(",", "."))
             break
     if total_months == 0 and claimed:
-        total_months = int(round(claimed * 12))
+        total_months = round(claimed * 12)
         conf["total_experience_months"] = 0.6
     elif total_months:
         conf["total_experience_months"] = 0.9

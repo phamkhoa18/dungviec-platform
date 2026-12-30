@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 from config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES
 from services.layout_engine import (
@@ -37,12 +37,12 @@ def validate_cv_file(file_name: str, file_bytes: bytes) -> str:
     return ext
 
 
-def parse_cv_file(file_name: str, file_bytes: bytes) -> Dict[str, Any]:
+def parse_cv_file(file_name: str, file_bytes: bytes) -> dict[str, Any]:
     """Đọc tệp CV, trả về văn bản theo thứ tự đọc + các dòng có cấu trúc + metadata bố cục."""
     t0 = time.perf_counter()
     ext = validate_cv_file(file_name, file_bytes)
 
-    lines: List[Line]
+    lines: list[Line]
     if ext == ".docx":
         lines, meta = extract_docx_lines(file_bytes)
         method = "docx_structured"
