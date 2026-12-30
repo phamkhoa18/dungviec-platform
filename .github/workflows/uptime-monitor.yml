@@ -3,6 +3,12 @@ name: Production Uptime & Health Monitor
 on:
   schedule:
     - cron: "*/30 * * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/uptime-monitor.yml"
+      - "docs/05-process/evidence/09_Health_Check_Live.txt"
   workflow_dispatch:
 
 jobs:

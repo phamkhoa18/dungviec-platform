@@ -1,0 +1,22 @@
+=== KIỂM TRA SỨC KHỎE & HIỆU NĂNG MÔI TRƯỜNG PRODUCTION CÔNG KHAI ===
+URL: https://dungviec.vincode.xyz
+Thời điểm đo (UTC): 2026-12-30T08:36:20Z
+
+1. GET https://dungviec.vincode.xyz/api/health (HTTP Headers + JSON Body):
+HTTP/2 200 
+date: Wed, 30 Dec 2026 08:36:20 GMT
+content-type: application/json
+report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=9i5Fj2nnFR%2BpAASdMueXmFicf7FOc%2Fwud5u3p2kyKkV2KZ6XS5PZeAA4aPrmI%2B6wUoj32bEOdq69n9BlQfpZcAMNqfKql%2FdaE%2Fa9vy0wnJnNX8l8lsH4Iq%2F60JLejJEo9%2BbQgOjcJA%3D%3D"}]}
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding
+cf-cache-status: DYNAMIC
+nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+server: cloudflare
+cf-ray: a71fb75bfc0f9d7d-HKG
+alt-svc: h3=":443"; ma=86400
+
+{"status":"ok","service":"dungviec-web","version":"v1.0.2","timestamp":"2026-12-30T08:36:20.550Z","uptime_seconds":5,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+
+2. Kiểm tra phản hồi SSR Trang chủ & API Việc làm:
+GET https://dungviec.vincode.xyz/             -> HTTP 200 | TTFB=0.560255s | Total=0.956792s
+GET https://dungviec.vincode.xyz/viec-lam      -> HTTP 200 | TTFB=0.591125s | Total=0.658225s
+GET https://dungviec.vincode.xyz/api/jobs      -> HTTP 200 | TTFB=0.554249s | Total=0.556441s

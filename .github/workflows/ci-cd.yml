@@ -268,12 +268,12 @@ jobs:
           ssh-keyscan -H "${VPS_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
 
           if [[ "${OPERATION}" == "rollback" ]]; then
-            TARGET_ARG="--rollback"
+            TARGET_ARG="rollback"
           else
             TARGET_ARG="${DEPLOY_TAG}"
           fi
 
-          printf '%s\n' "${GHCR_PULL_TOKEN}" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "root@${VPS_HOST}" "${TARGET_ARG}"
+          printf '%s\n' "${GHCR_PULL_TOKEN}" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -- "root@${VPS_HOST}" "${TARGET_ARG}"
           rm -f ~/.ssh/deploy_key
 
       - name: Verify public HTTPS endpoint via Cloudflare Tunnel

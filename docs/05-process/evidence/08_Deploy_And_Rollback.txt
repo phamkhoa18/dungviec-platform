@@ -1,0 +1,110 @@
+=== 1. KIỂM CHỨNG KHÓA SSH FORCED-COMMAND CHẶN LỆNH TRÁI PHÉP ===
+$ ssh -i <VPS_SSH_DEPLOY_KEY> -- root@14.225.88.50 whoami
+[ERROR] Invalid deployment target 'whoami'. Allowed: --rollback | latest | vX.Y.Z | sha-<hex>
+Exit code: 2
+
+=== 2. TRẠNG THÁI TRƯỚC KHI HOÀN TÁC (ACTIVE = v1.0.2) ===
+{"status":"ok","service":"dungviec-web","version":"v1.0.2","timestamp":"2026-12-30T08:35:44.504Z","uptime_seconds":96,"checks":{"mongodb":{"status":"ok","latency_ms":1},"ai_service":{"status":"ok","latency_ms":6,"model_ready":true}}}
+
+=== 3. THỰC THI DIỄN TẬP ROLLBACK (v1.0.2 -> sha-5934096) ===
+$ ssh -i <VPS_SSH_DEPLOY_KEY> -- root@14.225.88.50 rollback
+[2026-12-30T08:35:45Z] [ROLLBACK] Starting update: current=v1.0.2 -> target=sha-5934096
+[INFO] Using cached local images for instant rollback (sha-5934096).
+time="2026-12-30T08:35:45Z" level=warning msg="volume \"dungviec_hf_cache\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container dungviec-mongo  Running
+ Container dungviec-ai  Recreate
+ Container dungviec-ai  Recreated
+ Container dungviec-web  Recreate
+ Container dungviec-web  Recreated
+ Container dungviec-cloudflared  Running
+ Container dungviec-ai  Starting
+ Container dungviec-ai  Started
+ Container dungviec-mongo  Waiting
+ Container dungviec-ai  Waiting
+ Container dungviec-mongo  Healthy
+ Container dungviec-ai  Healthy
+ Container dungviec-web  Starting
+ Container dungviec-web  Started
+ Container dungviec-web  Waiting
+ Container dungviec-web  Healthy
+
+> web@0.1.0 db:migrate
+> node scripts/migrate-json-to-mongodb.mjs
+
+MongoDB "dungviec_ai_recruitment" đã có 219 tài khoản. Giữ nguyên dữ liệu hiện tại (dùng --force nếu muốn nạp lại).
+Thống kê Collections trong MongoDB: {
+  users: 219,
+  companies: 17,
+  jobs: 23,
+  cv_profiles: 202,
+  applications: 201,
+  ai_evaluations: 201,
+  candidate_profiles: 201,
+  interviews: 1,
+  application_notes: 0,
+  notifications: 37,
+  password_resets: 1
+}
+2026-12-30T08:35:45Z | ROLLBACK_SUCCESS | from=v1.0.2 | to=sha-5934096 | duration=15s | health={"status":"ok","service":"dungviec-web","version":"sha-5934096","timestamp":"2026-12-30T08:35:59.731Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":3},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+Xác nhận công khai sau Rollback:
+{"status":"ok","service":"dungviec-web","version":"sha-5934096","timestamp":"2026-12-30T08:36:00.715Z","uptime_seconds":1,"checks":{"mongodb":{"status":"ok","latency_ms":3},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+
+=== 4. KHÔI PHỤC LẠI BẢN PHÁT HÀNH v1.0.2 ===
+$ ssh -i <VPS_SSH_DEPLOY_KEY> -- root@14.225.88.50 rollback
+[2026-12-30T08:36:01Z] [ROLLBACK] Starting update: current=sha-5934096 -> target=v1.0.2
+[INFO] Using cached local images for instant rollback (v1.0.2).
+time="2026-12-30T08:36:01Z" level=warning msg="volume \"dungviec_hf_cache\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container dungviec-mongo  Running
+ Container dungviec-ai  Recreate
+ Container dungviec-ai  Recreated
+ Container dungviec-web  Recreate
+ Container dungviec-web  Recreated
+ Container dungviec-cloudflared  Running
+ Container dungviec-ai  Starting
+ Container dungviec-ai  Started
+ Container dungviec-ai  Waiting
+ Container dungviec-mongo  Waiting
+ Container dungviec-mongo  Healthy
+ Container dungviec-ai  Healthy
+ Container dungviec-web  Starting
+ Container dungviec-web  Started
+ Container dungviec-web  Waiting
+ Container dungviec-web  Healthy
+
+> web@0.1.0 db:migrate
+> node scripts/migrate-json-to-mongodb.mjs
+
+MongoDB "dungviec_ai_recruitment" đã có 219 tài khoản. Giữ nguyên dữ liệu hiện tại (dùng --force nếu muốn nạp lại).
+Thống kê Collections trong MongoDB: {
+  users: 219,
+  companies: 17,
+  jobs: 23,
+  cv_profiles: 202,
+  applications: 201,
+  ai_evaluations: 201,
+  candidate_profiles: 201,
+  interviews: 1,
+  application_notes: 0,
+  notifications: 37,
+  password_resets: 1
+}
+2026-12-30T08:36:01Z | ROLLBACK_SUCCESS | from=sha-5934096 | to=v1.0.2 | duration=15s | health={"status":"ok","service":"dungviec-web","version":"v1.0.2","timestamp":"2026-12-30T08:36:16.008Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":5},"ai_service":{"status":"ok","latency_ms":8,"model_ready":true}}}
+Xác nhận công khai sau khi khôi phục v1.0.2:
+{"status":"ok","service":"dungviec-web","version":"v1.0.2","timestamp":"2026-12-30T08:36:17.778Z","uptime_seconds":2,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+
+=== 5. NHẬT KÝ /srv/apps/dungviec/deploy-history.log TRÊN MÁY CHỦ VPS ===
+2026-12-30T08:12:29Z | DEPLOY_SUCCESS | from=none | to=sha-a621988 | duration=132s | health={"status":"ok","service":"dungviec-web","version":"sha-a621988","timestamp":"2026-12-30T08:14:36.734Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":6,"model_ready":true}}}
+2026-12-30T08:22:00Z | DEPLOY_SUCCESS | from=sha-a621988 | to=v1.0.0 | duration=59s | health={"status":"ok","service":"dungviec-web","version":"v1.0.0","timestamp":"2026-12-30T08:22:58.615Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":3},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+2026-12-30T08:22:59Z | DEPLOY_SUCCESS | from=v1.0.0 | to=sha-9812a26 | duration=58s | health={"status":"ok","service":"dungviec-web","version":"sha-9812a26","timestamp":"2026-12-30T08:23:56.859Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":6,"model_ready":true}}}
+2026-12-30T08:23:57Z | DEPLOY_SUCCESS | from=sha-9812a26 | to=v1.0.1 | duration=55s | health={"status":"ok","service":"dungviec-web","version":"v1.0.1","timestamp":"2026-12-30T08:24:51.560Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":6,"model_ready":true}}}
+2026-12-30T08:29:30Z | DEPLOY_SUCCESS | from=v1.0.1 | to=sha-5934096 | duration=58s | health={"status":"ok","service":"dungviec-web","version":"sha-5934096","timestamp":"2026-12-30T08:30:27.643Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+2026-12-30T08:33:12Z | DEPLOY_SUCCESS | from=sha-5934096 | to=v1.0.2 | duration=57s | health={"status":"ok","service":"dungviec-web","version":"v1.0.2","timestamp":"2026-12-30T08:34:08.525Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":2},"ai_service":{"status":"ok","latency_ms":7,"model_ready":true}}}
+2026-12-30T08:35:45Z | ROLLBACK_SUCCESS | from=v1.0.2 | to=sha-5934096 | duration=15s | health={"status":"ok","service":"dungviec-web","version":"sha-5934096","timestamp":"2026-12-30T08:35:59.731Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":3},"ai_service":{"status":"ok","latency_ms":5,"model_ready":true}}}
+2026-12-30T08:36:01Z | ROLLBACK_SUCCESS | from=sha-5934096 | to=v1.0.2 | duration=15s | health={"status":"ok","service":"dungviec-web","version":"v1.0.2","timestamp":"2026-12-30T08:36:16.008Z","uptime_seconds":0,"checks":{"mongodb":{"status":"ok","latency_ms":5},"ai_service":{"status":"ok","latency_ms":8,"model_ready":true}}}
+
+=== TRẠNG THÁI CONTAINER TRONG VÙNG CÔ LẬP /srv/apps/dungviec ===
+NAMES                  IMAGE                                    STATUS
+dungviec-web           ghcr.io/phamkhoa18/dungviec-web:v1.0.2   Up 10 seconds (healthy)
+dungviec-ai            ghcr.io/phamkhoa18/dungviec-ai:v1.0.2    Up 16 seconds (healthy)
+dungviec-cloudflared   cloudflare/cloudflared:latest            Up 21 minutes
+dungviec-mongo         mongo:7.0                                Up 21 minutes (healthy)
