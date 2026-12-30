@@ -37,5 +37,5 @@ Layer 5 - Non-Functional Security & Concurrency Testing:
 - Automated Test Cases       : 64 / 72 (88.89% >= 70% threshold)
 - Manual UI/Exploratory Cases: 8 / 72 (11.11% verified PASS on https://dungviec.vincode.xyz)
 - Web Core & API Line Cov.   : 76.21% Lines / 93.02% Functions (c8 >= 70% threshold)
-- AI Service Line Coverage   : 81.00% Lines (2470 Stmts, 474 Miss; coverage.py >= 70% threshold)
+- AI Service Line Coverage   : 81.00% Lines (2470 Stmts, 475 Miss; coverage.py >= 70% threshold)
 - Open Critical/Blocker Bugs : 0 (10 Closed/Verified defects with Regression Tests, 3 Open Minor)

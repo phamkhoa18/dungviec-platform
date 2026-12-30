@@ -151,8 +151,8 @@ Tổng số ca kiểm thử: **72 Test Case** (gồm **37 ca thuận**, **25 ca 
 | `cli.py` | `32` | `4` | `88%` | Cầu nối dòng lệnh JSON dự phòng cho Next.js khi cổng HTTP `:8008` tắt. |
 | `main.py` | `194` | `32` | `84%` | Máy chủ HTTP/FastAPI 5 endpoint (`/health`, `/model-info`, `/parse-cv`, `/evaluate-fit`, `/evaluate-fit-batch`). |
 | `services/cv_structurer.py` | `1.107` | `254` | `77%` | Bộ phân rã hồ sơ song ngữ ra học vấn, kinh nghiệm, kỹ năng, dự án, chứng chỉ. |
-| `services/fit_scorer.py` | `576` | `131` | `77%` | Chấm điểm kết hợp ngữ nghĩa `BAAI/bge-m3`, kỹ năng cứng/mềm và kinh nghiệm (nhánh nạp checkpoint GPU/CPU lớn được bao phủ qua cầu nối dự phòng khi chạy CI nhẹ). |
-| **Tổng cộng (`TOTAL`)** | **`2.470`** | **`474`** | **`81%`** | **Đạt chuẩn `>= 70%` trên mọi tệp thành phần (`77% - 100%`).** |
+| `services/fit_scorer.py` | `576` | `132` | `77%` | Chấm điểm kết hợp ngữ nghĩa `BAAI/bge-m3`, kỹ năng cứng/mềm và kinh nghiệm (nhánh nạp checkpoint GPU/CPU lớn được bao phủ qua cầu nối dự phòng khi chạy CI nhẹ). |
+| **Tổng cộng (`TOTAL`)** | **`2.470`** | **`475`** | **`81%`** | **Đạt chuẩn `>= 70%` trên mọi tệp thành phần (`77% - 100%`).** |
 
 ---
 

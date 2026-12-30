@@ -1,24 +1,24 @@
 === AI SERVICE AUTOMATED TESTS & COVERAGE REPORT (coverage.py + unittest/pytest) ===
 Command: python3 -m coverage run --source=ai-service --omit='ai-service/tests/*' -m unittest discover -s ai-service/tests -v && python3 -m coverage report -m --fail-under=70
-Timestamp: 2026-12-30T09:29:44Z
+Timestamp: 2026-12-30T09:43:29Z
 
 test_cli_bridge_actions_and_fallback_contract (test_api_and_cli_integration.TestAIServiceAPIAndCLI) ... ok
-test_http_endpoints_positive_negative_and_boundary (test_api_and_cli_integration.TestAIServiceAPIAndCLI) ... 127.0.0.1 - - [30/Dec/2026 16:29:52] "GET /api/v1/health HTTP/1.1" 200 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "GET /api/v1/model-info HTTP/1.1" 200 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "OPTIONS /api/v1/parse-cv HTTP/1.1" 200 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "GET /api/v1/nonexistent HTTP/1.1" 404 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/parse-cv HTTP/1.1" 400 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/parse-cv HTTP/1.1" 400 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/parse-cv HTTP/1.1" 400 -
+test_http_endpoints_positive_negative_and_boundary (test_api_and_cli_integration.TestAIServiceAPIAndCLI) ... 127.0.0.1 - - [30/Dec/2026 16:43:37] "GET /api/v1/health HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 16:43:37] "GET /api/v1/model-info HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 16:43:37] "OPTIONS /api/v1/parse-cv HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 16:43:37] "GET /api/v1/nonexistent HTTP/1.1" 404 -
+127.0.0.1 - - [30/Dec/2026 16:43:37] "POST /api/v1/parse-cv HTTP/1.1" 400 -
+127.0.0.1 - - [30/Dec/2026 16:43:37] "POST /api/v1/parse-cv HTTP/1.1" 400 -
+127.0.0.1 - - [30/Dec/2026 16:43:37] "POST /api/v1/parse-cv HTTP/1.1" 400 -
 <frozen importlib._bootstrap>:228: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
 <frozen importlib._bootstrap>:228: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
 <frozen importlib._bootstrap>:228: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/parse-cv HTTP/1.1" 200 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/evaluate-fit HTTP/1.1" 200 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/evaluate-fit-batch HTTP/1.1" 200 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/evaluate-fit-batch HTTP/1.1" 400 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/evaluate-fit-batch HTTP/1.1" 400 -
-127.0.0.1 - - [30/Dec/2026 16:29:52] "POST /api/v1/unknown HTTP/1.1" 404 -
+127.0.0.1 - - [30/Dec/2026 16:43:38] "POST /api/v1/parse-cv HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 16:43:38] "POST /api/v1/evaluate-fit HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 16:43:38] "POST /api/v1/evaluate-fit-batch HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 16:43:38] "POST /api/v1/evaluate-fit-batch HTTP/1.1" 400 -
+127.0.0.1 - - [30/Dec/2026 16:43:38] "POST /api/v1/evaluate-fit-batch HTTP/1.1" 400 -
+127.0.0.1 - - [30/Dec/2026 16:43:38] "POST /api/v1/unknown HTTP/1.1" 404 -
 ok
 test_tc31_qt01_file_validation_and_negative_cases (test_unit_parser_and_structurer.TestUnitParserAndStructurer) ... ok
 test_tc43_tc44_layout_single_vs_two_column_ordering (test_unit_parser_and_structurer.TestUnitParserAndStructurer) ... ok
@@ -29,7 +29,7 @@ test_tc53_cross_lingual_vi_en_and_def01_raw_text_regression (test_unit_scorer.Te
 test_tc54_open_vocab_and_lexical_fallback_paths (test_unit_scorer.TestUnitFitScorer) ... ok
 
 ----------------------------------------------------------------------
-Ran 9 tests in 8.100s
+Ran 9 tests in 8.288s
 
 OK
 sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
@@ -43,7 +43,7 @@ ai-service/services/__init__.py               0      0   100%
 ai-service/services/cv_parser.py             34      2    94%   52, 56
 ai-service/services/cv_structurer.py       1107    254    77%   81, 104, 119-120, 159, 170, 285, 287-288, 336-341, 362-367, 408, 412, 428, 430, 443-444, 453, 467-468, 543, 550, 568-574, 584, 596, 601, 609, 614-616, 631, 634, 654, 657, 664-665, 670-681, 690-694, 714-715, 721-722, 725-726, 733, 735, 748-756, 763-765, 793-795, 802, 812, 823-825, 835, 850-853, 856, 858, 920-921, 931, 933, 935, 957-962, 967, 975-1019, 1032-1033, 1064-1065, 1067-1068, 1070-1071, 1073-1074, 1076-1077, 1079-1087, 1107-1108, 1110-1111, 1115, 1117, 1124-1127, 1176, 1187, 1201-1205, 1217-1218, 1220-1222, 1224-1225, 1239-1243, 1260, 1272-1273, 1278-1279, 1285-1286, 1288, 1290, 1317, 1320-1321, 1368-1370, 1375-1382, 1403-1412, 1423-1424, 1429-1430, 1439-1442, 1503, 1530, 1544-1546, 1571-1595, 1603, 1618-1619, 1630-1631, 1633-1634, 1648, 1650
 ai-service/services/entity_extractor.py      39      0   100%
-ai-service/services/fit_scorer.py           576    131    77%   240, 242, 245, 249, 255-256, 271, 276, 287, 292, 306-309, 330, 347-348, 353, 355, 357, 390-395, 403, 407, 500-502, 506, 510-517, 523, 549-579, 582-612, 651-652, 665-667, 671-672, 676-700, 715-723, 767-768, 913-914, 1010-1015, 1023-1024, 1043-1046, 1067, 1100-1107, 1127-1131, 1145-1148
+ai-service/services/fit_scorer.py           576    132    77%   240, 242, 245, 249, 255-256, 271, 276, 287, 292, 306-309, 330, 347-348, 353, 355, 357, 390-395, 403, 407, 500-502, 506, 510-517, 523, 549-579, 582-612, 651-652, 665-667, 671-672, 676-700, 715-723, 767-768, 913-914, 1010-1015, 1023-1024, 1043-1046, 1067, 1100-1107, 1127-1131, 1145-1148, 1156
 ai-service/services/layout_engine.py        475     51    89%   51, 70, 106, 163, 168, 176, 184, 197, 248, 251, 284, 290-291, 299, 336, 342, 348, 350, 367, 370, 377-378, 385, 389, 394, 417-418, 442-443, 447, 466-468, 478-479, 481, 484, 500-501, 511, 538, 550-551, 595, 601, 603, 639, 647, 670, 680, 715
 -----------------------------------------------------------------------
-TOTAL                                      2470    474    81%
+TOTAL                                      2470    475    81%

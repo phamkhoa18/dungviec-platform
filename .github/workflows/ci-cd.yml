@@ -113,7 +113,7 @@ jobs:
         env:
           MONGODB_URI: "mongodb://127.0.0.1:27017"
           MONGODB_TEST_DB_NAME: "dungviec_ai_recruitment_ci_test"
-          JWT_SECRET: "ci-test-verification-placeholder-2026"
+          JWT_SECRET: "00000000000000000000000000000000"
         run: |
           export AI_PYTHON_BIN="$(which python)"
           npm ci

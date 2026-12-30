@@ -1,0 +1,4 @@
+# False-positive test placeholder strings from commit 9317db2 (replaced with zero-entropy test value)
+9317db2e81790a326e3f7771a0c57015a0919d1c:web/tests/helpers/preload.mjs:generic-api-key:4
+9317db2e81790a326e3f7771a0c57015a0919d1c:.github/workflows/ci-cd.yml:generic-api-key:116
+9317db2e81790a326e3f7771a0c57015a0919d1c:web/tests/helpers/next-test-context.ts:generic-api-key:6

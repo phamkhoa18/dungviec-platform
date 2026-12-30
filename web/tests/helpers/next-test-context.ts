@@ -3,7 +3,7 @@
  * - Luôn trỏ sang cơ sở dữ liệu kiểm thử riêng `dungviec_ai_recruitment_test` (không chạm dữ liệu thật).
  * - Cấp ngữ cảnh AsyncLocalStorage chuẩn của Next.js 16 cho `cookies()` để gọi trực tiếp Route Handlers.
  */
-process.env.JWT_SECRET = "ci-test-verification-placeholder-2026";
+process.env.JWT_SECRET = "0".repeat(32);
 process.env.MONGODB_DB_NAME =
   process.env.MONGODB_TEST_DB_NAME || "dungviec_ai_recruitment_test";
 process.env.MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017";
