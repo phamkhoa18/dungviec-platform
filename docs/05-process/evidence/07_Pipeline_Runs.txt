@@ -1,0 +1,18 @@
+=== LỊCH SỬ CÁC LẦN CHẠY PIPELINE TRÊN GITHUB ACTIONS ===
+Kho mã nguồn: https://github.com/phamkhoa18/dungviec-platform/actions
+Tổng số lượt chạy hoàn tất (không tính lượt hủy do gộp hàng đợi concurrency): 10
+Số lượt thành công (Green Builds): 9/10 (90.00% >= 90%)
+Thời gian trung bình từ Commit/Tag tới khi hoàn tất Deploy (CI/CD 6 chặng): 7 phút 44 giây (<= 15 phút)
+
+Run      | Workflow                                   | Ref        | SHA      | Duration         | Conclusion | URL
+-------------------------------------------------------------------------------------------------------------------------------------------------
+#1       | CI/CD 6-Stage                              | main       | d038c74  | 52 giây          | failure    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52707536645
+#2       | CI/CD 6-Stage                              | main       | a621988  | 11 phút 43 giây  | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52708140481
+#3       | CI/CD 6-Stage                              | v1.0.0     | a621988  | 5 phút 59 giây   | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52710235764
+#4       | CI/CD 6-Stage                              | main       | 9812a26  | 6 phút 56 giây   | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52710240851
+#7       | CI/CD 6-Stage                              | v1.0.1     | 6db95aa  | 6 phút 33 giây   | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52710433780
+#8       | CI/CD 6-Stage                              | main       | 5934096  | 11 phút 43 giây  | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52710496419
+#9       | CI/CD 6-Stage                              | v1.0.2     | 5934096  | 6 phút 26 giây   | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52711849195
+#1       | Uptime Monitor                             | main       | 42d5289  | 9 giây           | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52713289535
+#10      | CI/CD 6-Stage                              | main       | 42d5289  | 6 phút 09 giây   | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52713289546
+#11      | CI/CD 6-Stage                              | v1.0.3     | 42d5289  | 6 phút 25 giây   | success    | https://github.com/phamkhoa18/dungviec-platform/actions/runs/52713296150
