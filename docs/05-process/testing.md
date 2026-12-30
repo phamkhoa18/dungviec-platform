@@ -2,9 +2,9 @@
 
 > Mục đích: Ghi lại cách kiểm tra hệ thống hiện có, kết quả chạy ESLint/Ruff/Gitleaks và số liệu đo độ trễ trang SSR cùng API.
 > Nguồn: `docs/05-process/evidence/*`, `ai-service/models/best_cvjd_model/config.json`, `dataset_200_cv_pdfs/`, kết quả đo trên máy cục bộ ngày 28/12/2026.
-> Rà soát lần cuối: 2026-12-29
+> Rà soát lần cuối: 2026-12-30
 
-Kho mã hiện chưa có thư mục unit test tự động (`jest`/`vitest`/`pytest`). Việc kiểm chứng dựa trên 4 nhóm: kiểm tra kiểu & phân tích tĩnh, quét khóa bí mật, kiểm thử thực nghiệm mô hình AI / kho 200 CV và đo độ trễ HTTP trực tiếp trên dữ liệu MongoDB.
+Việc kiểm chứng hệ thống dựa trên 5 nhóm: bộ kiểm thử đơn vị tự động chạy trong CI (`web/tests/core-logic.test.ts` với `node --test` và `ai-service/tests/test_ai_service.py` với `pytest`), kiểm tra kiểu & phân tích tĩnh, quét khóa bí mật & phụ thuộc, kiểm thử thực nghiệm mô hình AI / kho 200 CV và đo độ trễ HTTP trực tiếp trên dữ liệu MongoDB.
 
 ## 1. Phân tích tĩnh và quét khóa bí mật (`evidence/`)
 
