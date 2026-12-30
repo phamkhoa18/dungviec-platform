@@ -91,10 +91,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install AI Service test & coverage dependencies
+      - name: Install AI Service test, OCR & PyTorch CPU dependencies
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng
+          python -m pip install --quiet --index-url https://download.pytorch.org/whl/cpu torch
           python -m pip install --quiet \
-            fastapi pydantic PyMuPDF pdfplumber pypdf python-docx numpy pytest coverage
+            fastapi pydantic PyMuPDF pdfplumber pypdf python-docx pytesseract Pillow numpy pytest coverage
 
       - name: Run AI Service tests & enforce >= 70% line coverage
         run: |
