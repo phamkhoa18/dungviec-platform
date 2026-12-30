@@ -21,7 +21,7 @@ WORKDIR /app/ai-service
 
 COPY requirements.txt ./
 RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2.0" \
-    && sed -e '/^FlagEmbedding/d' -e 's/^opencv-python>=/opencv-python-headless>=/' requirements.txt > /tmp/runtime-reqs.txt \
+    && sed '/^FlagEmbedding/d' requirements.txt > /tmp/runtime-reqs.txt \
     && pip install -r /tmp/runtime-reqs.txt \
     && rm -f /tmp/runtime-reqs.txt
 

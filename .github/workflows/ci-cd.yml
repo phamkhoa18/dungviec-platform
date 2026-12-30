@@ -43,9 +43,11 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: TypeScript strict check (tsc --noEmit)
+      - name: TypeScript strict check (next typegen + tsc --noEmit)
         working-directory: web
-        run: npx tsc --noEmit
+        run: |
+          npx next typegen
+          npx tsc --noEmit
 
       - name: ESLint static analysis
         working-directory: web
