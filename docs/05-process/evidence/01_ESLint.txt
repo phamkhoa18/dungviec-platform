@@ -1,6 +1,9 @@
+=== TypeScript Typecheck (tsc --noEmit) ===
+tsc exit code: 0
+
+=== ESLint (npm run lint -- --format stylish) ===
 
 > web@0.1.0 lint
 > eslint --format stylish
 
-
-Exit code: 0
+eslint exit code: 0

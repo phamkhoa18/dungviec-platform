@@ -34,4 +34,3 @@ Ghi chú thêm: tuyến `/api/jobs/[id]/autofill-pool` từng ghi trong bản nh
 | Giới hạn tần suất đăng nhập & thu hồi phiên | Open | M | Thêm rate-limit theo IP cho `/api/auth/login`, `/register`, tắt `/tai-khoan-demo` bằng cờ môi trường ở production và thêm bảng thu hồi phiên khi đổi mật khẩu/đăng xuất. |
 | Bộ unit test / integration test tự động & CI | Open | M | Viết test tự động cho `status.ts`, `job-input.ts`, `interviews.ts`, `cv_parser.py`, `fit_scorer.py` và cấu hình GitHub Actions đo độ phủ mã nguồn (`>= 60%`). |
 | Đóng gói Docker & hàng đợi chấm điểm bất đồng bộ | Open | L | Tạo `Dockerfile` + `docker-compose.yml` cho `web`, `ai-service`, `mongodb` và dùng hàng đợi nền khi cần OCR/chấm điểm hàng trăm CV cùng lúc. |
-| Dọn 358 cảnh báo kiểu/import của Ruff | Open | S | Khi nâng chuẩn tối thiểu của `ai-service` lên Python 3.10+, chạy `ruff check --fix` để chuẩn hóa 297 khai báo kiểu nhóm `UP`. |

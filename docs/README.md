@@ -72,8 +72,9 @@ Khi mới tiếp cận kho mã, nên đọc theo thứ tự sau:
 
 | Tệp | Mô tả |
 |---|---|
-| [coding-conventions.md](05-process/coding-conventions.md) | Quy ước đặt tên, chia thư mục và cấu hình công cụ kiểm tra trong `web/` và `ai-service/`. |
-| [testing.md](05-process/testing.md) | Kết quả chạy ESLint, Ruff, Gitleaks (`evidence/`), đo độ trễ SSR/API và kiểm thử trên 200 CV PDF. |
+| [coding-conventions.md](05-process/coding-conventions.md) | Quy ước phân tầng, đặt tên, kiểm tra quyền, biến môi trường, Git và cấu hình linter trong `web/` và `ai-service/`. |
+| [quality-report.md](05-process/quality-report.md) | Báo cáo phân tích tĩnh (`tsc`, `ESLint`, `Ruff`, `Bandit`), đo mã trùng lặp (`jscpd` `0,30%`), quét secret (`Gitleaks`) và danh mục nợ kỹ thuật (`TC2.4`). |
+| [testing.md](05-process/testing.md) | Tóm tắt nhật ký kiểm tra tĩnh (`evidence/`), đo độ trễ SSR/API và kiểm thử trên 200 CV PDF. |
 | [deployment.md](05-process/deployment.md) | Cấu hình chạy cục bộ, tự động seed/di trú dữ liệu và các điểm kiểm tra sức khỏe hệ thống. |
 | [workflow.md](05-process/workflow.md) | Quy trình làm việc với Git và các bước kiểm tra trước khi bàn giao. |
 | [ai-usage-log.md](05-process/ai-usage-log.md) | Nhật ký 13 lượt sử dụng công cụ AI có prompt gốc và mã phiên đối chứng. |

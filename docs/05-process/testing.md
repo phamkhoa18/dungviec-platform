@@ -10,13 +10,15 @@ Kho mã hiện chưa có thư mục unit test tự động (`jest`/`vitest`/`pyt
 
 | Hạng mục | Lệnh chạy | Kết quả | Tệp nhật ký |
 |---|---|---|---|
-| Kiểm tra kiểu TypeScript | `(cd web && npx tsc --noEmit)` | `0` lỗi, `exit 0` | Chạy trực tiếp |
+| Kiểm tra kiểu TypeScript | `(cd web && npx tsc --noEmit)` | `0` lỗi, `exit 0` | [`evidence/01_ESLint.txt`](evidence/01_ESLint.txt) |
 | ESLint (`web/`) | `(cd web && npm run lint -- --format stylish)` | `167` tệp, `0` lỗi, `0` cảnh báo, `exit 0` | [`evidence/01_ESLint.txt`](evidence/01_ESLint.txt) |
-| Ruff (`ai-service/`) | `ruff check ai-service` | `358` cảnh báo, `exit 1` (`0` lỗi cú pháp) | [`evidence/02_Ruff.txt`](evidence/02_Ruff.txt) |
-| Gitleaks lịch sử Git | `gitleaks git --redact=100 --no-banner --no-color --log-opts='--all --full-history' .` | `34` commit (`13,58 MB`), `0` rò rỉ, `exit 0` | [`evidence/03_Gitleaks_Git.txt`](evidence/03_Gitleaks_Git.txt) |
-| Gitleaks cây làm việc | `gitleaks dir --redact=100 --no-banner --no-color web ai-service scripts` | `1,61 MB` mã nguồn, `0` rò rỉ, `exit 0` | [`evidence/04_Gitleaks_Worktree.txt`](evidence/04_Gitleaks_Worktree.txt) |
+| Ruff (`ai-service/`) | `ruff check ai-service` | `8` tệp, `0` lỗi (`All checks passed!`), `exit 0` | [`evidence/02_Ruff.txt`](evidence/02_Ruff.txt) |
+| Bandit SAST (`ai-service/`) | `bandit -r ai-service -ll` | `3.573` LOC, `0` lỗi `High/Critical`, `6` lưu ý `Medium`, `exit 0` | [`evidence/05_Bandit_SAST.txt`](evidence/05_Bandit_SAST.txt) |
+| Trùng lặp mã (`jscpd`) | `jscpd web/src ai-service --min-lines 10 --min-tokens 70` | `159` tệp (`38.549` dòng), `116` dòng trùng (`0,30% <= 3%`), `exit 0` | [`evidence/06_JSCPD_Duplication.txt`](evidence/06_JSCPD_Duplication.txt) |
+| Gitleaks lịch sử Git | `gitleaks git --redact=100 --no-banner --no-color --log-opts='--all --full-history' .` | `37` commit (`14,32 MB`), `0` rò rỉ, `exit 0` | [`evidence/03_Gitleaks_Git.txt`](evidence/03_Gitleaks_Git.txt) |
+| Gitleaks cây làm việc | `gitleaks dir --redact=100 --no-banner --no-color .` | `1,96 MB` mã nguồn & tài liệu, `0` rò rỉ, `exit 0` | [`evidence/04_Gitleaks_Worktree.txt`](evidence/04_Gitleaks_Worktree.txt) |
 
-Cơ cấu 358 mục Ruff còn mở trong `evidence/02_Ruff.txt`: `297` mục nhóm `UP` (gợi ý đổi `List`/`Optional` sang cú pháp Python 3.10+, giữ nguyên để tương thích Python 3.9+), `17` mục `BLE001` và `1` mục `S110` ở các nhánh bắt ngoại lệ dự phòng OCR/DOCX/model, `7` mục thứ tự import `I001`, `4` mục import chưa gọi `F401` (`UploadFile`, `File` trong `main.py`), `1` mục `B033` và các gợi ý rút gọn nhỏ khác.
+Phân tích chi tiết các chỉ số chất lượng mã và danh mục nợ kỹ thuật xem tại [`quality-report.md`](quality-report.md).
 
 ## 2. Kiểm thử mô hình AI và bộ 200 tệp CV PDF
 

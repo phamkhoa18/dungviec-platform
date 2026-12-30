@@ -33,7 +33,7 @@ Nhân sự tại các doanh nghiệp nhỏ và vừa thường lọc CV thủ c�
 |---|---|---|---|
 | Thời gian phản hồi các trang chính | `<= 2,5 giây` | SSR `/` `306 ms`, `/viec-lam` `283 ms`, khung trang HR/UV + API đầu `~210 ms` | `05-process/testing.md` |
 | Độ trễ API đọc (`p95`) | `<= 500 ms` | Nhóm `hr-queries.ts` đạt `259,9 - 472,8 ms` (3 API còn dùng `readDb()` đạt `p50 < 330 ms`, `p95 = 672 - 882 ms` trên `next dev`) | `05-process/testing.md` |
-| Phân tích tĩnh & quét bí mật | `0` lỗi build/lint web, `0` lộ secret | `tsc --noEmit` 0 lỗi; `ESLint` 167 tệp 0 lỗi; `Gitleaks` 34 commit & worktree 0 phát hiện; `Ruff` Python 358 cảnh báo kiểu/import | `05-process/testing.md` |
+| Phân tích tĩnh & quét bí mật | `0` lỗi build/lint, trùng lặp `<= 3%`, `0` lộ secret | `tsc` 0 lỗi; `ESLint` 167 tệp 0 lỗi; `Ruff` Python 0 lỗi; `jscpd` trùng lặp `0,30%`; `Gitleaks` 37 commit & worktree 0 phát hiện | `05-process/quality-report.md` |
 | Tốc độ đọc CV văn bản / OCR scan | `<= 1,0s/CV`; scan `<= 5,0s/trang` | Trung bình `0,23s/CV`; OCR `0,8 - 1,5s/trang`, đọc được `15/15` tệp scan | `layout_engine.py` |
 | Độ chính xác trên 927 mẫu Test độc lập | Accuracy `>= 70%`, Macro-F1 `>= 0,70` | Accuracy `72,71%`, Balanced Acc `72,20%`, Macro-F1 `0,7220` (`0%` rò rỉ CV/JD) | `config.json` |
 | Bộ 100 mẫu đối chứng phân tầng | `>= 75%` đúng nhãn | `77/100` mẫu đúng (`77,00%`) | `ketqua/extracted/test_100_samples_evaluation.xlsx` |
