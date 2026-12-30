@@ -2,7 +2,7 @@
 
 > Mục đích: Mục lục tra cứu tài liệu nghiệp vụ, sản phẩm, thiết kế kỹ thuật và quy trình của dự án Đúng Việc.
 > Nguồn: Đối chiếu trực tiếp từ `web/`, `ai-service/`, `database/mongodb_collections.json` và `TRAIN_BGE_M3_BILINGUAL_COLAB.ipynb`.
-> Rà soát lần cuối: 2026-12-29
+> Rà soát lần cuối: 2026-12-30
 
 ## Đọc theo thứ tự
 
@@ -52,7 +52,7 @@ Khi mới tiếp cận kho mã, nên đọc theo thứ tự sau:
 | [integrations.md](03-technical/integrations.md) | Tích hợp VietQR Business API, SMTP Nodemailer và Provinces / Esgoo API. |
 | [configuration.md](03-technical/configuration.md) | Toàn bộ biến môi trường của `web/` và `ai-service/`, giá trị mặc định và hành vi khi bỏ trống. |
 | [tech-stack.md](03-technical/tech-stack.md) | Ngôn ngữ, framework và thư viện kèm phiên bản khai báo trong kho mã. |
-| [diagrams.md](03-technical/diagrams.md) | Bộ 8 sơ đồ UML 2.5 / `dbdiagram.io` (`.png`) và biểu đồ huấn luyện; tệp nguồn tại [`drawio/dungviec.drawio`](03-technical/drawio/dungviec.drawio). |
+| [diagrams.md](03-technical/diagrams.md) | Bộ 11 sơ đồ UML 2.5 / `dbdiagram.io` (`.png`) và biểu đồ huấn luyện; tệp nguồn tại [`drawio/`](03-technical/drawio). |
 
 ## 04-decisions
 
@@ -74,7 +74,8 @@ Khi mới tiếp cận kho mã, nên đọc theo thứ tự sau:
 |---|---|
 | [coding-conventions.md](05-process/coding-conventions.md) | Quy ước phân tầng, đặt tên, kiểm tra quyền, biến môi trường, Git và cấu hình linter trong `web/` và `ai-service/`. |
 | [quality-report.md](05-process/quality-report.md) | Báo cáo phân tích tĩnh (`tsc`, `ESLint`, `Ruff`, `Bandit`), đo mã trùng lặp (`jscpd` `0,30%`), quét secret (`Gitleaks`) và danh mục nợ kỹ thuật (`TC2.4`). |
-| [testing.md](05-process/testing.md) | Tóm tắt nhật ký kiểm tra tĩnh (`evidence/`), đo độ trễ SSR/API và kiểm thử trên 200 CV PDF. |
+| [testing.md](05-process/testing.md) | Tóm tắt nhật ký kiểm tra tĩnh (`evidence/`), bộ test tự động 5 tầng, đo độ trễ SSR/API và kiểm thử trên 200 CV PDF. |
+| [test-plan-and-report.md](05-process/test-plan-and-report.md) | Kế hoạch kiểm thử 5 tầng, đặc tả 72 Test Case (`TC-01..TC-72`), báo cáo độ phủ dòng lệnh (`76,21%` Web, `81,00%` AI) và 13 Defect kèm trạng thái (`TC2.5`). |
 | [ci-cd-and-operations.md](05-process/ci-cd-and-operations.md) | Kiến trúc pipeline CI/CD 6 chặng, đóng gói Docker/GHCR, lịch sử triển khai và hoàn tác trên `https://dungviec.vincode.xyz` (`TC2.6`). |
 | [deployment.md](05-process/deployment.md) | Cấu hình chạy cục bộ, tự động seed/di trú dữ liệu và các điểm kiểm tra sức khỏe hệ thống. |
 | [workflow.md](05-process/workflow.md) | Quy trình làm việc với Git và các bước kiểm tra trước khi bàn giao. |

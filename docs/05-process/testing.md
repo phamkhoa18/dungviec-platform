@@ -4,7 +4,7 @@
 > Nguồn: `docs/05-process/evidence/*`, `ai-service/models/best_cvjd_model/config.json`, `dataset_200_cv_pdfs/`, kết quả đo trên máy cục bộ ngày 28/12/2026.
 > Rà soát lần cuối: 2026-12-30
 
-Việc kiểm chứng hệ thống dựa trên 5 nhóm: bộ kiểm thử đơn vị tự động chạy trong CI (`web/tests/core-logic.test.ts` với `node --test` và `ai-service/tests/test_ai_service.py` với `pytest`), kiểm tra kiểu & phân tích tĩnh, quét khóa bí mật & phụ thuộc, kiểm thử thực nghiệm mô hình AI / kho 200 CV và đo độ trễ HTTP trực tiếp trên dữ liệu MongoDB.
+Việc kiểm chứng hệ thống dựa trên 5 tầng kiểm thử tự động tích hợp ngưỡng độ phủ `>= 70%` trên CI (`web/tests/{unit,integration,api,e2e,nonfunctional}/*.test.ts` đạt `76,21%` độ phủ dòng với `c8` và `ai-service/tests/test_*.py` đạt `81,00%` độ phủ dòng với `coverage.py` - xem toàn bộ đặc tả 72 Test Case và 13 Defect tại [`test-plan-and-report.md`](test-plan-and-report.md)), kết hợp phân tích tĩnh, quét khóa bí mật, kiểm thử thực nghiệm mô hình AI / kho 200 CV và đo độ trễ HTTP trực tiếp trên dữ liệu MongoDB.
 
 ## 1. Phân tích tĩnh và quét khóa bí mật (`evidence/`)
 

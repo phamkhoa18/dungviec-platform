@@ -1,0 +1,138 @@
+=== WEB 5-LAYER AUTOMATED TESTS & V8 COVERAGE REPORT (c8 + node --test) ===
+Command: cd web && npm run test:coverage
+Scope: src/lib/** and src/app/api/** (excluding static catalog & pure TypeScript type declarations)
+Isolated Test Database: dungviec_ai_recruitment_test (dropped automatically on exit)
+Gate Threshold: --check-coverage --lines 70 (PASSED: 76.21% Lines, 93.02% Functions, 62.72% Branches)
+
+> web@0.1.0 test:coverage
+> c8 --include="src/lib/**" --include="src/app/api/**" --exclude="src/lib/jobs/static-catalog.ts" --exclude="src/lib/db/types.ts" --exclude="src/lib/hr-types.ts" --exclude="src/lib/data.ts" --reporter=text --check-coverage --lines 70 npm test
+
+> web@0.1.0 test
+> node --import ./tests/helpers/preload.mjs --import tsx --test --test-concurrency=1 "tests/**/*.test.ts"
+
+[forgot-password] SMTP send failed: Chưa cấu hình tài khoản SMTP (SMTP_USER / SMTP_PASS) trong môi trường máy chủ.
+[reset-password] Confirmation email failed: Chưa cấu hình tài khoản SMTP (SMTP_USER / SMTP_PASS) trong môi trường máy chủ.
+✔ API & RBAC: Auth register, role-tab login guard (403), profile update, and OTP 5-attempt lockout (429) (1533.7015ms)
+✔ API & RBAC: DEF-07 /api/ai/status guard, verified company lock (QT-03), DEF-03 duplicate job, and DEF-06 CV validation (1992.826834ms)
+✔ API & RBAC: Cross-company isolation (403), CV file ACL, rejection reason rule (QT-08), and bulk protection (QT-09) (6155.630125ms)
+✔ E2E Journey: Complete multi-actor recruitment lifecycle from Job Posting to Accepted Offer & Analytics (10996.512833ms)
+✔ Integration: MongoDB initializes all 28 indexes and enforces QT-02 partial unique index (1359.324167ms)
+✔ Integration: enforceJobDeadlines auto-closes expired active jobs (AC-03.4 / Tuần 13) (78.458083ms)
+✔ Integration: Web <-> Python AI Service bridge parses real PDF and evaluates bilingual fit (4763.523083ms)
+✔ Non-Functional Security: Expired HMAC token rejection and >100k char CV payload DoS protection (1401.413208ms)
+✔ Non-Functional Performance & Concurrency: 25 parallel read requests achieve 0% errors and p95 < 500 ms (840.288125ms)
+✔ TC-01..TC-10 (UC-01): Email, OTP cooldown, tax code validation, and TaxLookupService states (497.401583ms)
+✔ TC-12..TC-15 (UC-02) & TC-32..TC-34 (UC-05): Media magic bytes and CV path-traversal safety (6.075125ms)
+✔ TC-16..TC-28 (UC-03 & UC-04): Job input rules, deadlines, Vietnamese search, and public mapping (28.864292ms)
+✔ TC-29..TC-30 (UC-05) & DEF-01: Profile sanitization, XSS link blocking, and experience union (2.709417ms)
+✔ TC-63..TC-67 (UC-10) & QT-04/QT-10: Thresholds, state machine, interview conflict, ICS, TTL cache (140.292083ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 119509.704167
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   76.21 |    62.72 |   93.02 |   76.21 |
+ app/api/ai/status |   85.71 |    76.92 |     100 |   85.71 |
+  route.ts         |   85.71 |    76.92 |     100 |   85.71 | 48-55
+ ...i/applications |   65.68 |    58.82 |     100 |   65.68 |
+  route.ts         |   65.68 |    58.82 |     100 |   65.68 | ...33-257,267-270
+ ...lications/[id] |   78.52 |    61.29 |     100 |   78.52 |
+  route.ts         |   78.52 |    61.29 |     100 |   78.52 | ...52-154,161-162
+ ...ons/[id]/notes |   96.92 |    53.84 |     100 |   96.92 |
+  route.ts         |   96.92 |    53.84 |     100 |   96.92 | 14-15
+ ...lications/bulk |   83.78 |    51.21 |     100 |   83.78 |
+  route.ts         |   83.78 |    51.21 |     100 |   83.78 | ...8,91,94-95,106
+ ...cations/export |   95.79 |    44.82 |     100 |   95.79 |
+  route.ts         |   95.79 |    44.82 |     100 |   95.79 | 21-22,65-67
+ ...orgot-password |   86.72 |    69.56 |     100 |   86.72 |
+  route.ts         |   86.72 |    69.56 |     100 |   86.72 | 98-112
+ ...api/auth/login |   84.61 |    63.15 |     100 |   84.61 |
+  route.ts         |   84.61 |    63.15 |     100 |   84.61 | 19-23,60-64
+ ...pi/auth/logout |     100 |    77.77 |     100 |     100 |
+  route.ts         |     100 |    77.77 |     100 |     100 | 1-4
+ app/api/auth/me   |   67.52 |    58.06 |     100 |   67.52 |
+  route.ts         |   67.52 |    58.06 |     100 |   67.52 | ...,83-91,112-116
+ .../auth/register |   61.63 |    53.12 |     100 |   61.63 |
+  route.ts         |   61.63 |    53.12 |     100 |   61.63 | ...32,149,154-158
+ ...reset-password |      65 |    34.78 |     100 |      65 |
+  route.ts         |      65 |    34.78 |     100 |      65 | ...,77-81,115-119
+ ...rify-reset-otp |   62.37 |    45.45 |     100 |   62.37 |
+  route.ts         |   62.37 |    45.45 |     100 |   62.37 | ...3,80-83,96-100
+ ...didate-profile |   73.19 |    56.25 |     100 |   73.19 |
+  route.ts         |   73.19 |    56.25 |     100 |   73.19 | ...58,68-70,92-96
+ app/api/companies |   51.64 |    33.33 |     100 |   51.64 |
+  route.ts         |   51.64 |    33.33 |     100 |   51.64 | ...61-162,171-181
+ ...pi/cv-profiles |   66.27 |     62.5 |     100 |   66.27 |
+  route.ts         |   66.27 |     62.5 |     100 |   66.27 | ...19-223,233-242
+ .../files/cv/[id] |   97.43 |    69.56 |     100 |   97.43 |
+  route.ts         |   97.43 |    69.56 |     100 |   97.43 | 30
+ ...nd]/[filename] |     100 |    71.42 |     100 |     100 |
+  route.ts         |     100 |    71.42 |     100 |     100 | 1-8
+ app/api/health    |   71.26 |    56.25 |    87.5 |   71.26 |
+  route.ts         |   71.26 |    56.25 |    87.5 |   71.26 | 29-34,45-63
+ ...i/hr/analytics |    92.3 |    58.33 |     100 |    92.3 |
+  route.ts         |    92.3 |    58.33 |     100 |    92.3 | 15-16
+ ...api/interviews |   96.61 |       56 |     100 |   96.61 |
+  route.ts         |   96.61 |       56 |     100 |   96.61 | 31-32,71-72
+ ...nterviews/[id] |   79.68 |    41.37 |     100 |   79.68 |
+  route.ts         |   79.68 |    41.37 |     100 |   79.68 | ...,96-97,114-125
+ ...views/[id]/ics |      95 |    47.82 |     100 |      95 |
+  route.ts         |      95 |    47.82 |     100 |      95 | 18-19
+ app/api/jobs      |   79.09 |    67.24 |     100 |   79.09 |
+  route.ts         |   79.09 |    67.24 |     100 |   79.09 | ...27-128,175-176
+ app/api/jobs/[id] |   88.54 |    52.27 |   84.61 |   88.54 |
+  route.ts         |   88.54 |    52.27 |   84.61 |   88.54 | ...62,67-68,71-73
+ ...[id]/duplicate |   96.49 |    56.25 |     100 |   96.49 |
+  route.ts         |   96.49 |    56.25 |     100 |   96.49 | 25-26
+ ...d]/rescore-all |   93.47 |    52.63 |     100 |   93.47 |
+  route.ts         |   93.47 |    52.63 |     100 |   93.47 | 34-35,42
+ ...jobs/[id]/view |     100 |    72.72 |     100 |     100 |
+  route.ts         |     100 |    72.72 |     100 |     100 | 1-5,9
+ ...ions/provinces |     100 |    77.77 |     100 |     100 |
+  route.ts         |     100 |    77.77 |     100 |     100 | 1-4
+ .../notifications |     100 |       76 |     100 |     100 |
+  route.ts         |     100 |       76 |     100 |     100 | 1,8-9,19-21,28
+ lib               |    97.7 |       75 |   94.73 |    97.7 |
+  ai-thresholds.ts |     100 |    83.33 |     100 |     100 | 1-43
+  utils.ts         |   95.45 |    70.83 |    90.9 |   95.45 | 22-23
+ lib/auth          |     100 |    91.17 |   95.23 |     100 |
+  ...word-reset.ts |     100 |    91.17 |   95.23 |     100 | 1,10,53
+ lib/db            |   51.77 |    74.89 |   92.85 |   51.77 |
+  ai-client.ts     |   87.24 |    61.53 |     100 |   87.24 | ...71-173,189-191
+  mongo-client.ts  |   95.67 |    80.64 |   95.23 |   95.67 | ...,78-80,157-158
+  server-auth.ts   |     100 |       85 |   91.66 |     100 | 1,17,38
+  store.ts         |   38.74 |    75.86 |      90 |   38.74 | ...-970,1016-1018
+ lib/files         |   93.42 |    78.09 |   84.44 |   93.42 |
+  cv-storage.ts    |   95.12 |    74.07 |    92.3 |   95.12 | 34-35
+  media-specs.ts   |   90.47 |       80 |      60 |   90.47 | 1,59-63
+  media-storage.ts |   94.05 |    79.41 |    90.9 |   94.05 | ...25-129,182-183
+ lib/hr            |   81.83 |    61.36 |   93.82 |   81.83 |
+  hr-queries.ts    |   78.76 |    54.71 |    92.3 |   78.76 | ...1803,1810-1815
+  hr-server.ts     |   88.41 |    72.34 |    90.9 |   88.41 | ...82-183,221-239
+  interviews.ts    |   98.19 |    84.84 |     100 |   98.19 | 46-47
+  job-input.ts     |   94.07 |       57 |     100 |   94.07 | ...95,102,105-106
+ lib/jobs          |   61.87 |    38.18 |   71.42 |   61.87 |
+  public-jobs.ts   |   61.87 |    38.18 |   71.42 |   61.87 | ...47-165,167-181
+ lib/profile       |   98.64 |    56.87 |   97.95 |   98.64 |
+  cv-record.ts     |     100 |       64 |     100 |     100 | ...31,43-44,49-55
+  ...ile-server.ts |   99.41 |    58.44 |     100 |   99.41 | 57
+  profile-utils.ts |   97.22 |    51.72 |   94.73 |   97.22 | 76-79
+ lib/recruitment   |     100 |    77.41 |    82.6 |     100 |
+  status.ts        |     100 |    77.41 |    82.6 |     100 | ...12,138-140,155
+ lib/services      |   84.59 |    76.92 |   86.11 |   84.59 |
+  http-client.ts   |   80.82 |     61.9 |   84.61 |   80.82 | ...60-61,64-68,73
+  ...on-service.ts |     100 |       92 |   83.33 |     100 | 1,80
+  ...tion-types.ts |   97.01 |    83.33 |   85.71 |   97.01 | 34-35
+  mail-service.ts  |   62.82 |    59.09 |   78.26 |   62.82 | ...67-277,290-311
+  ...s-fallback.ts |    99.3 |    71.42 |     100 |    99.3 | 144
+  tax-lookup.ts    |     100 |    87.09 |   83.33 |     100 | 1,29,116,131
+  tax-types.ts     |     100 |    85.71 |     100 |     100 | 1-26
+  ttl-cache.ts     |   96.77 |     87.5 |     100 |   96.77 | 31
+-------------------|---------|----------|---------|---------|-------------------
+Exit code: 0

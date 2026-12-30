@@ -1,0 +1,41 @@
+=== 5-LAYER TESTING MATRIX SUMMARY & LIVE PRODUCTION SMOKE VERIFICATION ===
+Project: Nền tảng tuyển dụng ứng dụng AI Đúng Việc (Mã đề tài: 391)
+Repository: https://github.com/phamkhoa18/dungviec-platform
+Production Endpoint: https://dungviec.vincode.xyz
+
+1. FIVE-LAYER AUTOMATED TEST EXECUTION SUMMARY
+------------------------------------------------------------------------------
+Layer 1 - Unit Testing:
+  - web/tests/unit/core-domain.test.ts         : 5/5 test groups PASS
+  - ai-service/tests/test_unit_parser_and_structurer.py : 4/4 test groups PASS
+  - ai-service/tests/test_unit_scorer.py       : 3/3 test groups PASS
+Layer 2 - Integration Testing:
+  - web/tests/integration/db-and-ai-bridge.test.ts : 3/3 test groups PASS
+    * Verified 28 MongoDB indexes + QT-02 partialFilterExpression unique index
+    * Verified enforceJobDeadlines auto-closing expired jobs in UTC+7
+    * Verified Next.js <-> Python AI Service parse-cv & evaluate-fit bridge
+Layer 3 - API Contract & RBAC Authorization Testing:
+  - web/tests/api/routes-and-rbac.test.ts      : 3/3 test groups PASS
+  - ai-service/tests/test_api_and_cli_integration.py : 2/2 test groups PASS
+    * Verified 400 / 401 / 403 / 404 / 409 / 422 / 429 HTTP contracts
+    * Verified cross-company HR isolation, CV download ACL, OTP 5-attempt lockout
+Layer 4 - End-to-End (E2E) Workflow Testing:
+  - web/tests/e2e/recruitment-journey.test.ts  : 1/1 full lifecycle PASS
+    * HR posts job -> Candidate searches, updates profile, uploads PDF CV & applies
+    * QT-05 zero HR-internal field leakage on candidate application JSON
+    * HR edits JD -> stale_count=1 -> rescore-all -> schedules interview & blocks 409 overlap
+    * Candidate confirms interview & downloads .ics -> HR submits feedback, hires, exports UTF-8 BOM CSV
+    * Candidate withdrawal & re-apply cycle verified
+Layer 5 - Non-Functional Security & Concurrency Testing:
+  - web/tests/nonfunctional/security-and-perf.test.ts : 2/2 test groups PASS
+    * Expired/tampered HMAC token rejection, >100,000 char CV DoS block, XXE block
+    * 25 parallel requests: 0% error rate, p95 < 500 ms; /api/health MongoDB check OK
+
+2. TEST CASE & COVERAGE METRICS AGAINST RUBRIC TC2.5 LEVEL 5
+------------------------------------------------------------------------------
+- Total Specified Test Cases : 72 (TC-01 .. TC-72 across UC-01..UC-10 & NFR)
+- Automated Test Cases       : 64 / 72 (88.89% >= 70% threshold)
+- Manual UI/Exploratory Cases: 8 / 72 (11.11% verified PASS on https://dungviec.vincode.xyz)
+- Web Core & API Line Cov.   : 76.21% Lines / 93.02% Functions (c8 >= 70% threshold)
+- AI Service Line Coverage   : 81.00% Lines (2470 Stmts, 474 Miss; coverage.py >= 70% threshold)
+- Open Critical/Blocker Bugs : 0 (10 Closed/Verified defects with Regression Tests, 3 Open Minor)

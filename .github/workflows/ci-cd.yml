@@ -70,11 +70,36 @@ jobs:
             --min-lines 10 --min-tokens 80 --threshold 3
 
   automated-tests:
-    name: "2. Automated Unit & Smoke Tests"
+    name: "2. Automated 5-Layer Tests & Coverage (>=70%)"
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install AI Service test & coverage dependencies
+        run: |
+          python -m pip install --quiet \
+            fastapi pydantic PyMuPDF pdfplumber pypdf python-docx numpy pytest coverage
+
+      - name: Run AI Service tests & enforce >= 70% line coverage
+        run: |
+          python -m coverage run --source=ai-service --omit="ai-service/tests/*" -m pytest ai-service/tests -v
+          python -m coverage report -m --fail-under=70
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -83,22 +108,16 @@ jobs:
           cache: "npm"
           cache-dependency-path: web/package-lock.json
 
-      - name: Run Web automated tests
+      - name: Run Web 5-layer automated tests & enforce >= 70% line coverage (c8)
         working-directory: web
+        env:
+          MONGODB_URI: "mongodb://127.0.0.1:27017"
+          MONGODB_TEST_DB_NAME: "dungviec_ai_recruitment_ci_test"
+          JWT_SECRET: "ci-test-verification-placeholder-2026"
         run: |
+          export AI_PYTHON_BIN="$(which python)"
           npm ci
-          npm test
-
-      - name: Setup Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Run AI Service automated tests (pytest)
-        run: |
-          python -m pip install --quiet \
-            fastapi pydantic PyMuPDF pdfplumber pypdf python-docx numpy pytest
-          pytest ai-service/tests -v
+          npm run test:coverage
 
   security-and-secret-scan:
     name: "3. Security & Secret Scan"

@@ -26,6 +26,11 @@ __pycache__/
 venv/
 .ipynb_checkpoints/
 .ruff_cache/
+.coverage
+.coverage.*
+coverage/
+web/coverage/
+web/.nyc_output/
 
 # ── Trọng số mô hình lớn (> 100 MB giới hạn GitHub), giữ lại head BGE-M3 (~8.4 MB) ──
 # Xem ai-service/models/README.md để biết cách lấy / huấn luyện lại.

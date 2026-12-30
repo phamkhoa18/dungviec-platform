@@ -1,12 +1,13 @@
 # Bộ sơ đồ thiết kế hệ thống
 
-> Mục đích: Tập hợp 10 sơ đồ thiết kế và triển khai UML 2.5 / `dbdiagram.io` khớp với mã nguồn hiện tại cùng 3 biểu đồ thực nghiệm mô hình AI.
-> Nguồn: `docs/03-technical/drawio/dungviec.drawio`, `docs/03-technical/drawio/dungviec-cicd.drawio`, `docs/03-technical/schema.dbml`, `web/src/**`, `ai-service/**`, `.github/workflows/**`.
+> Mục đích: Tập hợp 11 sơ đồ thiết kế, triển khai và kiểm thử UML 2.5 / `dbdiagram.io` khớp với mã nguồn hiện tại cùng 3 biểu đồ thực nghiệm mô hình AI.
+> Nguồn: `docs/03-technical/drawio/dungviec.drawio`, `docs/03-technical/drawio/dungviec-cicd.drawio`, `docs/03-technical/drawio/dungviec-testing.drawio`, `docs/03-technical/schema.dbml`, `web/src/**`, `ai-service/**`, `.github/workflows/**`.
 > Rà soát lần cuối: 2026-12-30
 
 Tệp nguồn chỉnh sửa:
 - Các sơ đồ kiến trúc và nghiệp vụ UML 2.5 (7 trang): [`drawio/dungviec.drawio`](drawio/dungviec.drawio) (mở bằng app.diagrams.net hoặc Draw.io Desktop).
 - Các sơ đồ pipeline CI/CD và triển khai VPS (2 trang): [`drawio/dungviec-cicd.drawio`](drawio/dungviec-cicd.drawio).
+- Sơ đồ kiến trúc chiến lược kiểm thử 5 tầng (1 trang): [`drawio/dungviec-testing.drawio`](drawio/dungviec-testing.drawio).
 - Lược đồ cơ sở dữ liệu MongoDB: [`schema.dbml`](schema.dbml) (mở bằng https://dbdiagram.io).
 
 Mỗi sơ đồ dưới đây ghi rõ tệp mã nguồn đã dùng để đối chiếu.
@@ -71,7 +72,13 @@ Mỗi sơ đồ dưới đây ghi rõ tệp mã nguồn đã dùng để đối 
 
 ![Hình 6.2. Kiến trúc triển khai cô lập trên máy chủ Ubuntu VPS qua Cloudflare Tunnel](diagrams/H6_2_kien_truc_trien_khai.png)
 
-## 11. Biểu đồ thực nghiệm huấn luyện mô hình AI
+## 11. Sơ đồ kiến trúc chiến lược kiểm thử 5 tầng và kiểm soát độ phủ trên CI/CD
+
+Đối chiếu với: `web/tests/{unit,integration,api,e2e,nonfunctional}/*.test.ts`, `ai-service/tests/test_*.py`, `.github/workflows/ci-cd.yml` (Chặng 2) và [`../05-process/test-plan-and-report.md`](../05-process/test-plan-and-report.md).
+
+![Hình 7.1. Kiến trúc chiến lược kiểm thử năm tầng và cổng kiểm soát độ phủ trên CI/CD](diagrams/H7_1_chien_luoc_kiem_thu.png)
+
+## 12. Biểu đồ thực nghiệm huấn luyện mô hình AI
 
 Xuất từ sổ tay `TRAIN_BGE_M3_BILINGUAL_COLAB.ipynb` (chi tiết số liệu tại [`ai-pipeline.md`](ai-pipeline.md)):
 
