@@ -52,7 +52,7 @@ Danh mục tuân thủ đúng quy định Mục 5 của `Mẫu 5`: sử dụng t
 
 - **[1]** Chính phủ nước Cộng hòa Xã hội Chủ nghĩa Việt Nam, *Nghị định số 13/2023/NĐ-CP về Bảo vệ dữ liệu cá nhân*, ban hành ngày 17/04/2023.
 - **[2]** Khoa Công nghệ Thông tin, Trường Đại học Công nghệ Kỹ thuật TP. Hồ Chí Minh, *Quy định về bố cục, nội dung và hình thức trình bày báo cáo đồ án (Mẫu 5)*, TP. Hồ Chí Minh, Việt Nam, 2026.
-- **[3]** Tổng cục Thuế và Cổng dữ liệu VietQR, "Tài liệu tích hợp API tra cứu thông tin mã số thuế doanh nghiệp," *VietQR Developer Portal*. https://www.vietqr.io/danh-sach-api/api-tra-cuu-ma-so-thue/ (truy cập 28/12/2026).
+- **[3]** Tổng cục Thuế và Cổng dữ liệu VietQR, "Cổng dịch vụ tích hợp API tra cứu thông tin mã số thuế doanh nghiệp (`api.vietqr.io/v2/business`)," *VietQR Developer Portal*. https://www.vietqr.io/ (truy cập 28/12/2026).
 
 ### Phần B. Tài liệu tiếng nước ngoài (`[4]` - `[16]`, tổng cộng 13 tài liệu `[Ngoại ngữ]`)
 
@@ -65,7 +65,7 @@ Danh mục tuân thủ đúng quy định Mục 5 của `Mẫu 5`: sử dụng t
 - **[10] `[Ngoại ngữ - Tiêu chuẩn ISO/IEC/IEEE]`** ISO/IEC/IEEE, *Systems and Software Engineering - Life Cycle Processes - Requirements Engineering*, ISO/IEC/IEEE 29148:2018, 2018, doi: 10.1109/IEEESTD.2018.8559686.
 - **[11] `[Ngoại ngữ - Bài báo tạp chí ACM]`** K. Järvelin and J. Kekäläinen, "Cumulated gain-based evaluation of IR techniques," *ACM Transactions on Information Systems (TOIS)*, vol. 20, no. 4, pp. 422-446, Oct. 2002, doi: 10.1145/582415.582418.
 - **[12] `[Ngoại ngữ - Tài liệu kỹ thuật chính thức]`** MongoDB, Inc., "Partial Indexes and Compound Indexes," *MongoDB Server 7.0 Documentation*. https://www.mongodb.com/docs/v7.0/core/index-partial/ (truy cập 28/12/2026).
-- **[13] `[Ngoại ngữ - Chuẩn bảo mật OWASP]`** OWASP Foundation, *OWASP Application Security Verification Standard (ASVS) Version 4.0.3*, Oct. 2021. https://owasp.org/www-project-application-security-verification-standard/ (truy cập 28/12/2026).
+- **[13] `[Ngoại ngữ - Chuẩn bảo mật OWASP]`** OWASP Foundation, *OWASP Application Security Verification Standard (ASVS) Version 4.0.3*, Oct. 2021. https://asvs.owasp.org/ (truy cập 28/12/2026).
 - **[14] `[Ngoại ngữ - Bài báo hội nghị NeurIPS Workshop]`** V. Sanh, L. Debut, J. Chaumond, and T. Wolf, "DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter," in *Proc. 5th Workshop on Energy Efficient Machine Learning and Cognitive Computing (NeurIPS EMC2)*, Vancouver, Canada, 2019, arXiv:1910.01108.
 - **[15] `[Ngoại ngữ - Bài báo hội nghị IEEE ICDAR]`** R. Smith, "An Overview of the Tesseract OCR Engine," in *Proc. 9th International Conference on Document Analysis and Recognition (ICDAR)*, Curitiba, Brazil, 2007, vol. 2, pp. 629-633, doi: 10.1109/ICDAR.2007.4376991.
 - **[16] `[Ngoại ngữ - Sách chuyên khảo]`** I. Sommerville, *Software Engineering*, 10th ed. Boston, MA, USA: Pearson, 2016.
