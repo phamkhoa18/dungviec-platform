@@ -1,0 +1,11 @@
+.git/
+.github/
+baocaoxong/
+docs/
+tailieubaocao_chuan/
+thamkhaonhomkhac/
+web/node_modules/
+web/.next/
+web/.env*
+ai-service/__pycache__/
+ai-service/.ruff_cache/

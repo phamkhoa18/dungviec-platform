@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.env
+.env.*
+tsconfig.tsbuildinfo
+npm-debug.log*
+tests/
+storage/media/*
+storage/cvs/*
+!storage/cvs/Le_Hoang_Nam_Junior_Data_Analyst_CV.pdf
+!storage/cvs/Nguyen_Minh_Anh_Python_Backend_CV.pdf
+!storage/cvs/Pham_Thao_Vy_ReactJS_Frontend_CV.pdf
+!storage/cvs/Tran_Quoc_Bao_Civil_Engineer_CV.pdf

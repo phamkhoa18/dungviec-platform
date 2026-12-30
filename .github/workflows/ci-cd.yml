@@ -1,0 +1,302 @@
+name: CI/CD Pipeline (6-Stage Build, Scan & Deploy)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Chế độ thực thi trên môi trường Production"
+        required: true
+        default: "deploy"
+        type: choice
+        options:
+          - deploy
+          - rollback
+
+concurrency:
+  group: dungviec-cicd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lint-and-static-analysis:
+    name: "1. Static Analysis & Lint"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: TypeScript strict check (tsc --noEmit)
+        working-directory: web
+        run: npx tsc --noEmit
+
+      - name: ESLint static analysis
+        working-directory: web
+        run: npm run lint
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ruff static analysis (ai-service)
+        run: |
+          python -m pip install --quiet ruff
+          ruff check ai-service
+
+      - name: Code duplication gate (jscpd <= 3%)
+        run: |
+          npx --yes jscpd@4.0.5 web/src ai-service \
+            --ignore "**/__pycache__/**,**/node_modules/**,**/.next/**,**/tests/**" \
+            --min-lines 10 --min-tokens 80 --threshold 3
+
+  automated-tests:
+    name: "2. Automated Unit & Smoke Tests"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Run Web automated tests
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run AI Service automated tests (pytest)
+        run: |
+          python -m pip install --quiet \
+            fastapi pydantic PyMuPDF pdfplumber pypdf python-docx numpy pytest
+          pytest ai-service/tests -v
+
+  security-and-secret-scan:
+    name: "3. Security & Secret Scan"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks secret scan (git history + worktree)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --redact
+          gitleaks detect --no-git --source . --redact
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Bandit SAST scan (High/Critical gate)
+        run: |
+          python -m pip install --quiet bandit
+          bandit -r ai-service -lll
+
+      - name: Setup Node.js 20 for dependency audit
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Dependency vulnerability scan (npm audit High/Critical gate)
+        working-directory: web
+        run: npm audit --audit-level=high
+
+  build-verification:
+    name: "4. Application Production Build"
+    needs:
+      - lint-and-static-analysis
+      - automated-tests
+      - security-and-secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Verify Next.js 16 production build
+        working-directory: web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          JWT_SECRET: "ci-build-verification-placeholder-2026"
+        run: |
+          npm ci
+          npm run build
+
+  package-docker-ghcr:
+    name: "5. Docker Package & GHCR Push"
+    needs:
+      - build-verification
+    if: github.event_name != 'pull_request' && github.event.inputs.operation != 'rollback'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      deploy_tag: ${{ steps.meta.outputs.deploy_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute immutable image tags
+        id: meta
+        run: |
+          SHORT_SHA="sha-${GITHUB_SHA::7}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            DEPLOY_TAG="${GITHUB_REF_NAME}"
+            WEB_TAGS="ghcr.io/phamkhoa18/dungviec-web:${DEPLOY_TAG},ghcr.io/phamkhoa18/dungviec-web:${SHORT_SHA},ghcr.io/phamkhoa18/dungviec-web:latest"
+            AI_TAGS="ghcr.io/phamkhoa18/dungviec-ai:${DEPLOY_TAG},ghcr.io/phamkhoa18/dungviec-ai:${SHORT_SHA},ghcr.io/phamkhoa18/dungviec-ai:latest"
+          else
+            DEPLOY_TAG="${SHORT_SHA}"
+            WEB_TAGS="ghcr.io/phamkhoa18/dungviec-web:${SHORT_SHA},ghcr.io/phamkhoa18/dungviec-web:latest"
+            AI_TAGS="ghcr.io/phamkhoa18/dungviec-ai:${SHORT_SHA},ghcr.io/phamkhoa18/dungviec-ai:latest"
+          fi
+          echo "deploy_tag=${DEPLOY_TAG}" >> "$GITHUB_OUTPUT"
+          echo "web_tags=${WEB_TAGS}" >> "$GITHUB_OUTPUT"
+          echo "ai_tags=${AI_TAGS}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (ghcr.io)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push dungviec-web image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          file: ./web/Dockerfile
+          push: true
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.deploy_tag }}
+          tags: ${{ steps.meta.outputs.web_tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/phamkhoa18/dungviec-platform
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=dungviec-web
+          cache-to: type=gha,mode=max,scope=dungviec-web
+
+      - name: Build and push dungviec-ai image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ai-service
+          file: ./ai-service/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.ai_tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/phamkhoa18/dungviec-platform
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=dungviec-ai
+          cache-to: type=gha,mode=max,scope=dungviec-ai
+
+  deploy-production:
+    name: "6. Deploy VPS, Health Check & Auto-Rollback"
+    needs:
+      - build-verification
+      - package-docker-ghcr
+    if: >-
+      always() &&
+      needs.build-verification.result == 'success' &&
+      github.event_name != 'pull_request' &&
+      (needs.package-docker-ghcr.result == 'success' || github.event.inputs.operation == 'rollback')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    environment:
+      name: production
+      url: https://dungviec.vincode.xyz
+    steps:
+      - name: Trigger isolated deployment / rollback on Production VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_DEPLOY_KEY: ${{ secrets.VPS_SSH_DEPLOY_KEY }}
+          GHCR_PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPERATION: ${{ github.event.inputs.operation || 'deploy' }}
+          DEPLOY_TAG: ${{ needs.package-docker-ghcr.outputs.deploy_tag }}
+        run: |
+          if [[ -z "${VPS_HOST}" || -z "${VPS_SSH_DEPLOY_KEY}" ]]; then
+            echo "::error::Missing VPS_HOST or VPS_SSH_DEPLOY_KEY in GitHub Actions Secrets."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${VPS_SSH_DEPLOY_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${VPS_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
+
+          if [[ "${OPERATION}" == "rollback" ]]; then
+            TARGET_ARG="--rollback"
+          else
+            TARGET_ARG="${DEPLOY_TAG}"
+          fi
+
+          printf '%s\n' "${GHCR_PULL_TOKEN}" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "root@${VPS_HOST}" "${TARGET_ARG}"
+          rm -f ~/.ssh/deploy_key
+
+      - name: Verify public HTTPS endpoint via Cloudflare Tunnel
+        run: |
+          for attempt in $(seq 1 12); do
+            if BODY=$(curl -fsS --max-time 10 https://dungviec.vincode.xyz/api/health 2>/dev/null); then
+              echo "Public health response: ${BODY}"
+              if echo "${BODY}" | grep -q '"status":"ok"'; then
+                HTTP_HOME=$(curl -sS -o /dev/null -w "%{http_code}" https://dungviec.vincode.xyz/)
+                echo "Homepage HTTP status: ${HTTP_HOME}"
+                if [[ "${HTTP_HOME}" == "200" ]]; then
+                  {
+                    echo "### Production Deployment Verified"
+                    echo "- **Public URL:** https://dungviec.vincode.xyz"
+                    echo "- **Health Endpoint:** https://dungviec.vincode.xyz/api/health"
+                    echo "- **Operation:** \`${{ github.event.inputs.operation || 'deploy' }}\`"
+                    echo "- **Target Tag:** \`${{ needs.package-docker-ghcr.outputs.deploy_tag || 'previous-good-tag' }}\`"
+                    echo "- **Health Payload:** \`${BODY}\`"
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+              fi
+            fi
+            echo "Waiting for Cloudflare Tunnel edge readiness (attempt ${attempt}/12)..."
+            sleep 5
+          done
+          echo "::error::Public HTTPS health check failed on https://dungviec.vincode.xyz/api/health"
+          exit 1

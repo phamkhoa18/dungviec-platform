@@ -1,0 +1,41 @@
+name: Production Uptime & Health Monitor
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  health-check:
+    name: "Verify https://dungviec.vincode.xyz/api/health"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe public HTTPS health & latency
+        run: |
+          START_MS=$(date +%s%3N)
+          HTTP_CODE=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 12 https://dungviec.vincode.xyz/api/health)
+          END_MS=$(date +%s%3N)
+          LATENCY_MS=$((END_MS - START_MS))
+          BODY=$(cat /tmp/health.json)
+
+          echo "HTTP Status: ${HTTP_CODE} (${LATENCY_MS} ms)"
+          echo "Payload: ${BODY}"
+
+          {
+            echo "### Production Health Check"
+            echo "| Metric | Value |"
+            echo "| --- | --- |"
+            echo "| Endpoint | \`https://dungviec.vincode.xyz/api/health\` |"
+            echo "| HTTP Status | \`${HTTP_CODE}\` |"
+            echo "| Edge Round-Trip Latency | \`${LATENCY_MS} ms\` |"
+            echo "| JSON Payload | \`${BODY}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "${HTTP_CODE}" != "200" ]]; then
+            echo "::error::Alert: Production endpoint returned HTTP ${HTTP_CODE}"
+            exit 1
+          fi
+          if ! echo "${BODY}" | grep -q '"status":"ok"'; then
+            echo "::error::Alert: Production dependency degraded: ${BODY}"
+            exit 1
+          fi
