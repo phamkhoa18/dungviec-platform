@@ -79,6 +79,7 @@ Khi mới tiếp cận kho mã, nên đọc theo thứ tự sau:
 | [ci-cd-and-operations.md](05-process/ci-cd-and-operations.md) | Kiến trúc pipeline CI/CD 6 chặng, đóng gói Docker/GHCR, lịch sử triển khai và hoàn tác trên `https://dungviec.vincode.xyz` (`TC2.6`). |
 | [deployment.md](05-process/deployment.md) | Cấu hình chạy cục bộ, tự động seed/di trú dữ liệu và các điểm kiểm tra sức khỏe hệ thống. |
 | [workflow.md](05-process/workflow.md) | Quy trình làm việc với Git và các bước kiểm tra trước khi bàn giao. |
+| [task-assignment.md](05-process/task-assignment.md) | Bảng phân công cá nhân (`100%` khối lượng) và đối chứng 6 hạng mục bàn giao kèm link mã nguồn, commit, tính năng live (`Bước 2` & `TC2.2`). |
 | [ai-usage-log.md](05-process/ai-usage-log.md) | Nhật ký 13 lượt sử dụng công cụ AI có prompt gốc và mã phiên đối chứng. |
 
 ## 06-meeting-notes
